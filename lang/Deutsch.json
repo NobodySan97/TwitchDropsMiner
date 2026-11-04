@@ -18,10 +18,10 @@
         "email_code_required": "E-Mail Code erforderlich. Bitte E-Mail prüfen.",
         "twofa_code_required": "2FA Token erforderlich.",
         "browser": {
-            "startup": "Starte Chrome...",
+            "startup": "Browser wird gestartet...",
             "login_to_complete": "Erneut auf Anmelden drücken, um den Anmeldevorgang manuell abzuschließen.",
             "no_token": "Es wurde kein Autorisierungs-Token gefunden.",
-            "closed_window": "Das Chrome-Fenster wurde geschlossen, bevor der Anmeldevorgang abgeschlossen werden konnte."
+            "closed_window": "Das Browserfenster wurde geschlossen, bevor der Anmeldevorgang abgeschlossen werden konnte."
         }
     },
     "error": {

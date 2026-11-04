@@ -18,10 +18,10 @@
         "email_code_required": "E-mailcode vereist. Controleer de e-mail.",
         "twofa_code_required": "2FA Token vereist.",
         "browser": {
-            "startup": "Chrome starten...",
+            "startup": "Browser starten...",
             "login_to_complete": "Druk nogmaals op Aanmelden om het aanmeldingsproces handmatig te voltooien.",
             "no_token": "Er is geen autorisatietoken gevonden.",
-            "closed_window": "Het Chrome-venster werd gesloten voordat het inlogproces voltooid kon worden."
+            "closed_window": "Het browservenster werd gesloten voordat het inlogproces voltooid kon worden."
         }
     },
     "error": {

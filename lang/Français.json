@@ -18,10 +18,10 @@
         "email_code_required": "Code de vérification par e-mail requis. Merci de consulter vos emails.",
         "twofa_code_required": "Code 2FA requis.",
         "browser": {
-            "startup": "Ouverture de Chrome",
+            "startup": "Ouverture du navigateur",
             "login_to_complete": "Terminez la procédure de connexion manuellement en appuyant à nouveau sur le bouton Connexion.",
             "no_token": "Aucun jeton d'autorisation (authorization token) n'a pu être trouvé.",
-            "closed_window": "La fenêtre Chrome a été fermée avant la fin de la procédure de connexion."
+            "closed_window": "La fenêtre du navigateur a été fermée avant la fin de la procédure de connexion."
         }
     },
     "error": {

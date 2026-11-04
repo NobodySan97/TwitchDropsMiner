@@ -18,10 +18,10 @@
         "email_code_required": "Email kode påkrævet. Tjek din email.",
         "twofa_code_required": "2FA token påkrævet.",
         "browser": {
-            "startup": "Åbner Chrome...",
+            "startup": "Åbner browseren...",
             "login_to_complete": "Fuldfør login-proceduren manuelt ved at trykke på Login-knappen igen.",
             "no_token": "Der blev ikke fundet noget autorisationstoken.",
-            "closed_window": "Chrome-vinduet blev lukket, før login-proceduren kunne fuldføres."
+            "closed_window": "Browservinduet blev lukket, før login-proceduren kunne fuldføres."
         }
     },
     "error": {

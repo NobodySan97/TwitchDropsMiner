@@ -18,10 +18,10 @@
         "email_code_required": "需要電子郵件驗證碼，請查看您的電子郵件信箱。",
         "twofa_code_required": "需要 2FA 驗證碼。",
         "browser": {
-            "startup": "正在開啟 Chrome 視窗…",
+            "startup": "正在開啟瀏覽器視窗…",
             "login_to_complete": "請再次點擊登入按鈕來完成登入。",
             "no_token": "無法獲取權杖。",
-            "closed_window": "Chrome 視窗在登入步驟完成之前被關閉。"
+            "closed_window": "瀏覽器視窗在登入步驟完成之前被關閉。"
         }
     },
     "error": {

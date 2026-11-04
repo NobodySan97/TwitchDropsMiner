@@ -18,10 +18,10 @@
         "email_code_required": "Código de verificación de email requerido. \nPor favor, revise su email.",
         "twofa_code_required": "Token 2FA requerido.",
         "browser": {
-            "startup": "Iniciando Chrome...",
+            "startup": "Iniciando el navegador...",
             "login_to_complete": "Por favor, presione Iniciar sesión nuevamente para \ncompletar el inicio de sesión.",
             "no_token": "No se pudo obtener un token de autorización.",
-            "closed_window": "La ventana de Chrome se cerró antes de que \nse completara el inicio de sesión."
+            "closed_window": "La ventana del navegador se cerró antes de que \nse completara el inicio de sesión."
         }
     },
     "error": {

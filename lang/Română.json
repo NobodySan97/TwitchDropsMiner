@@ -18,10 +18,10 @@
         "email_code_required": "Codul de verificare din e-mail este necesar. Vă rugăm să vă verificați e-mailul.",
         "twofa_code_required": "Este necesar un cod 2FA.",
         "browser": {
-            "startup": "Deschidere Chrome",
+            "startup": "Deschidere browser",
             "login_to_complete": "Finalizați procedura de conectare manual apăsând din nou butonul Conectare.",
             "no_token": "Nu a putut fi găsit niciun token de autorizare.",
-            "closed_window": "Fereastra Chrome a fost închisă înainte de finalizarea procesului de conectare."
+            "closed_window": "Fereastra browserului a fost închisă înainte de finalizarea procesului de conectare."
         }
     },
     "error": {

@@ -18,10 +18,10 @@
         "email_code_required": "E-mailben kapott kód szükséges. Nézd meg a postaládádat.",
         "twofa_code_required": "2FA kód szükséges.",
         "browser": {
-            "startup": "A Chrome indítása...",
+            "startup": "A böngésző indítása...",
             "login_to_complete": "Fejezd be a bejelentkezést kézzel, majd nyomd meg újra a Bejelentkezés gombot.",
             "no_token": "Nem található hitelesítési token.",
-            "closed_window": "A Chrome ablaka bezárult, mielőtt a bejelentkezés befejeződhetett volna."
+            "closed_window": "A böngésző ablaka bezárult, mielőtt a bejelentkezés befejeződhetett volna."
         }
     },
     "error": {

@@ -22,7 +22,8 @@
             "startup": "Apertura del browser...",
             "login_to_complete": "Completa la procedura di login manualmente premendo nuovamente il pulsante Login.",
             "no_token": "Nessun token di autorizzazione trovato.",
-            "closed_window": "La finestra del browser è stata chiusa prima che la procedura di login potesse completarsi."
+            "closed_window": "La finestra del browser è stata chiusa prima che la procedura di login potesse completarsi.",
+            "not_found": "Nessun browser compatibile trovato. Installa un browser compatibile (Chrome, Edge o Brave) e riprova."
         }
     },
     "error": {

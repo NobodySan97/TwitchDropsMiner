@@ -18,10 +18,10 @@
         "email_code_required": "Diperlukan kode verifikasi email. Silakan periksa email Anda.",
         "twofa_code_required": "Diperlukan kode 2FA.",
         "browser": {
-            "startup": "Membuka Chrome",
+            "startup": "Membuka browser",
             "login_to_complete": "Selesaikan prosedur koneksi secara manual dengan menekan tombol Connection (Koneksi) sekali lagi..",
             "no_token": "Token otorisasi tidak dapat ditemukan.",
-            "closed_window": "Jendela Chrome ditutup sebelum prosedur koneksi selesai."
+            "closed_window": "Jendela browser ditutup sebelum prosedur koneksi selesai."
         }
     },
     "error": {

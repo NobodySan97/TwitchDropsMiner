@@ -18,10 +18,10 @@
         "email_code_required": "Wymagany kod z e-maila.",
         "twofa_code_required": "Wymagany token 2FA.",
         "browser": {
-            "startup": "Uruchamianie Chrome...",
+            "startup": "Uruchamianie przeglądarki...",
             "login_to_complete": "Kliknij przycisk „Zaloguj” ponownie, aby zakończyć proces ręcznego logowania...",
             "no_token": "Nie znaleziono tokena autoryzacyjnego.",
-            "closed_window": "Okno przeglądarki Chrome zostało zamknięte przed zakończeniem procesu logowania."
+            "closed_window": "Okno przeglądarki zostało zamknięte przed zakończeniem procesu logowania."
         }
     },
     "error": {

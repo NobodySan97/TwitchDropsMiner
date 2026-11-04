@@ -18,10 +18,10 @@
         "email_code_required": "メールコードが必要です。メールを確認してください。",
         "twofa_code_required": "2段階認証トークンが必要です。",
         "browser": {
-            "startup": "Chromeを開いています...",
+            "startup": "ブラウザを開いています...",
             "login_to_complete": "ログインボタンを再度押して手動でログイン手続きを完了してください。",
             "no_token": "認証トークンが見つかりませんでした。",
-            "closed_window": "ログイン手続きが完了する前にChromeウィンドウが閉じられました。"
+            "closed_window": "ログイン手続きが完了する前にブラウザのウィンドウが閉じられました。"
         }
     },
     "error": {

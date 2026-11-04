@@ -18,10 +18,10 @@
         "email_code_required": "需要电子邮件验证码，请检查您的邮箱。",
         "twofa_code_required": "需要双重验证码。",
         "browser": {
-            "startup": "正在打开Chrome浏览器...",
+            "startup": "正在打开浏览器...",
             "login_to_complete": "请再次点击登录按钮，并手动完成登录流程。",
             "no_token": "无法获取授权令牌。",
-            "closed_window": "Chrome浏览器窗口在登录未完成时被关闭。"
+            "closed_window": "浏览器窗口在登录未完成时被关闭。"
         }
     },
     "error": {

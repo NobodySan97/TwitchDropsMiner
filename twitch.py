@@ -117,7 +117,6 @@ class _AuthState:
 
     async def _browser_login(self) -> str:
         import zendriver
-
         gui_print = self._twitch.gui.print
         login_form: LoginForm = self._twitch.gui.login
         client_info: ClientInfo = self._twitch._client_type
@@ -168,6 +167,8 @@ class _AuthState:
                     gui_print(_("login", "browser", "closed_window"))
             except (ExitRequest, asyncio.CancelledError):
                 raise
+            except FileNotFoundError:
+                gui_print(_("login", "browser", "not_found"))
             except Exception as b_err:
                 logger.error(f"Error during browser login: {b_err}")
             finally:
@@ -207,12 +208,12 @@ class _AuthState:
             await self._validate()
 
     async def _validate(self):
+        client_info: ClientInfo = self._twitch._client_type
         if not hasattr(self, "session_id"):
             self.session_id = create_nonce(CHARS_HEX_LOWER, 16)
         if not self._hasattrs("device_id", "access_token", "user_id"):
             session = await self._twitch.get_session()
             jar = cast(aiohttp.CookieJar, session.cookie_jar)
-            client_info: ClientInfo = self._twitch._client_type
         if not self._hasattrs("device_id"):
             cookie = jar.filter_cookies(client_info.CLIENT_URL)
             if "unique_id" in cookie:
