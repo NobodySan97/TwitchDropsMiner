@@ -313,6 +313,9 @@ class Twitch:
         self._stalled_channels: dict[int, datetime] = {}
         self._channel_last_progress: dict[int, float] = {}
         self._channel_progressed: set[int] = set()
+        self._last_inventory_progress_check: float = 0.0
+        self._external_drop_minutes: dict[str, int] = {}
+        self._progress_check_lock = asyncio.Lock()
 
     async def get_session(self) -> aiohttp.ClientSession:
         if (session := self._session) is not None:
@@ -395,6 +398,8 @@ class Twitch:
         self._claimed_drops.clear()
         self._channel_last_progress.clear()
         self._channel_progressed.clear()
+        self._last_inventory_progress_check = 0.0
+        self._external_drop_minutes.clear()
         # wait at least half a second + whatever it takes to complete the closing
         # this allows aiohttp to safely close the session
         await asyncio.sleep(start_time + 0.5 - time())
@@ -856,57 +861,170 @@ class Twitch:
             sleep_duration = max(0.0, (interval + jitter) - (time() - last_sent))
             await self._watch_sleep(sleep_duration)
 
+    def _mark_channel_progress(self, channel: Channel) -> None:
+        self._channel_last_progress[channel.id] = time()
+        self._channel_progressed.add(channel.id)
+        self._stalled_channels.pop(channel.id, None)
+
+    async def _sync_progress_from_inventory(self, channel: Channel) -> bool:
+        """
+        Fallback progress sync using the full Inventory GQL query (the same source
+        displayed on the Twitch Inventory page) when DropCurrentSessionContext
+        returns no progress or lags behind.
+        """
+        self._last_inventory_progress_check = time()
+        try:
+            response = await self.gql_request(GQL_QUERIES["Inventory"])
+        except RequestException:
+            return False
+        user_data = (response.get("data") or {}).get("currentUser")
+        inventory = user_data.get("inventory") if isinstance(user_data, dict) else None
+        ongoing_campaigns = (
+            inventory.get("dropCampaignsInProgress") if isinstance(inventory, dict) else None
+        ) or []
+
+        progressed = False
+        needs_inventory_reload = False
+        for campaign_data in ongoing_campaigns:
+            if not isinstance(campaign_data, dict):
+                continue
+            camp_game_name = ((campaign_data.get("game") or {}).get("name") or "").lower()
+            allowed_acl = (campaign_data.get("allow") or {}).get("channels") or []
+            channel_matches_campaign = (
+                channel.game is not None and channel.game.name.lower() == camp_game_name
+            ) or any(
+                isinstance(ch, dict) and str(ch.get("id")) == str(channel.id)
+                for ch in allowed_acl
+            )
+            for drop_data in campaign_data.get("timeBasedDrops") or []:
+                if not isinstance(drop_data, dict):
+                    continue
+                drop_id = drop_data.get("id")
+                if not drop_id:
+                    continue
+                self_data = drop_data.get("self")
+                if not isinstance(self_data, dict):
+                    continue
+                new_minutes = self_data.get("currentMinutesWatched")
+                claim_id = self_data.get("dropInstanceID")
+                is_claimed = bool(self_data.get("isClaimed"))
+
+                inv_drop = self._drops.get(drop_id)
+                if inv_drop is not None:
+                    if is_claimed and not inv_drop.is_claimed:
+                        inv_drop.is_claimed = True
+                        inv_drop.real_current_minutes = inv_drop.required_minutes
+                        inv_drop._on_state_changed()
+                    if claim_id and not inv_drop.claim_id:
+                        inv_drop.update_claim(claim_id)
+                    channel_eligible = inv_drop.campaign._base_can_earn(channel)
+                    if inv_drop.can_claim and channel_eligible:
+                        await inv_drop.claim()
+                        progressed = True
+                    if isinstance(new_minutes, int) and new_minutes > inv_drop.real_current_minutes:
+                        inv_drop.update_minutes(new_minutes)
+                        if channel_eligible:
+                            progressed = True
+                            logger.info(
+                                f"Drop progress synced via Inventory for {channel.name}: "
+                                f"{inv_drop.name} ({inv_drop.current_minutes}/{inv_drop.required_minutes})"
+                            )
+                elif channel_matches_campaign and isinstance(new_minutes, int):
+                    prev_minutes = self._external_drop_minutes.get(drop_id)
+                    self._external_drop_minutes[drop_id] = new_minutes
+                    if (prev_minutes is not None and new_minutes > prev_minutes) or (
+                        prev_minutes is None and new_minutes > 0
+                    ):
+                        progressed = True
+                        needs_inventory_reload = True
+
+        if progressed:
+            self._mark_channel_progress(channel)
+            if needs_inventory_reload:
+                self.change_state(State.INVENTORY_FETCH)
+            return True
+        return False
+
     async def check_drop_progress(self, channel: Channel | None = None) -> bool:
         if channel is None:
             channel = self.watching_channel.get_with_default(None)
         if channel is None:
             return False
 
-        try:
-            context = await self.gql_request(
-                GQL_QUERIES["CurrentDrop"].with_variables(
-                    {"channelID": str(channel.id)}
-                )
-            )
-            user_data = (context.get("data") or {}).get("currentUser")
-            drop_data: JsonType | None = (
-                user_data.get("dropCurrentSession")
-                if isinstance(user_data, dict)
-                else None
-            )
-        except RequestException:
-            drop_data = None
-        if drop_data is not None:
-            gql_drop: TimedDrop | None = self._drops.get(drop_data["dropID"])
-            if gql_drop is not None and gql_drop.can_earn(channel):
-                new_minutes = drop_data["currentMinutesWatched"]
-                if new_minutes > gql_drop.real_current_minutes:
-                    gql_drop.update_minutes(new_minutes)
-                    self._channel_last_progress[channel.id] = time()
-                    self._channel_progressed.add(channel.id)
-                    self._stalled_channels.pop(channel.id, None)
-                    drop_text: str = (
-                        f"{gql_drop.name} ({gql_drop.campaign.game}, "
-                        f"{gql_drop.current_minutes}/{gql_drop.required_minutes})"
+        async with self._progress_check_lock:
+            current_watching = self.watching_channel.get_with_default(None)
+            if current_watching is not None and current_watching != channel:
+                return False
+
+            diag = "session=none"
+            try:
+                context = await self.gql_request(
+                    GQL_QUERIES["CurrentDrop"].with_variables(
+                        {"channelID": str(channel.id), "channelLogin": channel._login}
                     )
-                    logger.log(CALL, f"Drop progress from GQL: {drop_text}")
+                )
+                user_data = (context.get("data") or {}).get("currentUser")
+                drop_data: JsonType | None = (
+                    user_data.get("dropCurrentSession")
+                    if isinstance(user_data, dict)
+                    else None
+                )
+            except RequestException:
+                drop_data = None
+                diag = "session=error"
+            if drop_data is not None:
+                drop_id = drop_data.get("dropID")
+                new_minutes = drop_data.get("currentMinutesWatched")
+                gql_drop: TimedDrop | None = self._drops.get(drop_id) if drop_id else None
+                diag = f"session={drop_id or 'unknown'} min={new_minutes}"
+                if gql_drop is not None:
+                    diag = (
+                        f"session={gql_drop.name} "
+                        f"({gql_drop.real_current_minutes}->{new_minutes}/{gql_drop.required_minutes})"
+                    )
+                    if (
+                        isinstance(new_minutes, int)
+                        and new_minutes > gql_drop.real_current_minutes
+                        and (gql_drop.can_earn(channel) or gql_drop.campaign._base_can_earn(channel))
+                    ):
+                        gql_drop.update_minutes(new_minutes)
+                        self._mark_channel_progress(channel)
+                        drop_text: str = (
+                            f"{gql_drop.name} ({gql_drop.campaign.game}, "
+                            f"{gql_drop.current_minutes}/{gql_drop.required_minutes})"
+                        )
+                        logger.log(CALL, f"Drop progress from GQL: {drop_text}")
+                        return True
+                elif drop_id and isinstance(new_minutes, int):
+                    prev_minutes = self._external_drop_minutes.get(drop_id)
+                    self._external_drop_minutes[drop_id] = new_minutes
+                    if prev_minutes is None or new_minutes > prev_minutes:
+                        self._mark_channel_progress(channel)
+                        self.change_state(State.INVENTORY_FETCH)
+                        return True
+
+            # Allow 6 minutes for already-progressing channels (e.g. mid-roll ads / GQL lag),
+            # and 4 minutes for freshly selected channels that haven't shown progress yet.
+            stall_timeout = 360.0 if channel.id in self._channel_progressed else 240.0
+            last_progress = self._channel_last_progress.setdefault(channel.id, time())
+            elapsed = time() - last_progress
+            if elapsed >= 120.0 and (time() - self._last_inventory_progress_check) >= 45.0:
+                if await self._sync_progress_from_inventory(channel):
                     return True
 
-        # Allow 6 minutes for already-progressing channels (e.g. mid-roll ads / GQL lag),
-        # and 4 minutes for freshly selected channels that haven't shown progress yet.
-        stall_timeout = 360.0 if channel.id in self._channel_progressed else 240.0
-        last_progress = self._channel_last_progress.setdefault(channel.id, time())
-        elapsed = time() - last_progress
-        if elapsed >= stall_timeout:
-            logger.warning(
-                f"Drop progress on channel {channel.name} has not advanced for {int(elapsed // 60)} minutes. Penalizing channel."
-            )
-            self._channel_last_progress.pop(channel.id, None)
-            self._channel_progressed.discard(channel.id)
-            self.penalize_channel(channel)
-            self.stop_watching()
-            self.change_state(State.CHANNEL_SWITCH)
-        return False
+            last_progress = self._channel_last_progress.get(channel.id, last_progress)
+            elapsed = time() - last_progress
+            if elapsed >= stall_timeout:
+                logger.warning(
+                    f"Drop progress on channel {channel.name} has not advanced for "
+                    f"{int(elapsed // 60)} minutes ({diag}). Penalizing channel."
+                )
+                self._channel_last_progress.pop(channel.id, None)
+                self._channel_progressed.discard(channel.id)
+                self.penalize_channel(channel)
+                self.stop_watching()
+                self.change_state(State.CHANNEL_SWITCH)
+            return False
 
     @task_wrapper(critical=True)
     async def _maintenance_task(self) -> None:
@@ -1203,8 +1321,7 @@ class Twitch:
             # Immediately restart watching or fetch inventory to start the next drop
             if campaign.can_earn(watching_channel):
                 if watching_channel is not None:
-                    self._channel_last_progress[watching_channel.id] = time()
-                    self._channel_progressed.add(watching_channel.id)
+                    self._mark_channel_progress(watching_channel)
                 self.restart_watching()
             else:
                 self.change_state(State.INVENTORY_FETCH)
@@ -1219,13 +1336,22 @@ class Twitch:
         else:
             drop_text = "<Unknown>"
         logger.log(CALL, f"Drop update from websocket: {drop_text}")
-        if drop is not None and drop.can_earn(self.watching_channel.get_with_default(None)):
+        if drop is not None and (
+            drop.can_earn(watching_channel)
+            or (watching_channel is not None and drop.campaign._base_can_earn(watching_channel))
+        ):
             # the received payload is for the drop we expected
             drop.update_minutes(message["data"]["current_progress_min"])
             if watching_channel is not None:
-                self._channel_last_progress[watching_channel.id] = time()
-                self._channel_progressed.add(watching_channel.id)
-                self._stalled_channels.pop(watching_channel.id, None)
+                self._mark_channel_progress(watching_channel)
+        elif drop is None and watching_channel is not None:
+            ws_minutes = message["data"].get("current_progress_min")
+            if isinstance(ws_minutes, int):
+                prev_ws = self._external_drop_minutes.get(drop_id)
+                self._external_drop_minutes[drop_id] = ws_minutes
+                if prev_ws is None or ws_minutes > prev_ws:
+                    self._mark_channel_progress(watching_channel)
+                    self.change_state(State.INVENTORY_FETCH)
 
     @task_wrapper
     async def process_notifications(self, user_id: int, message: JsonType):

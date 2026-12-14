@@ -423,6 +423,7 @@ class Channel:
             # Otherwise probe all new segments.
             target_chunks = new_chunks if new_chunks else chunks_list[-3:]
             success = False
+            saw_forbidden = False
             for stream_chunk_url in target_chunks:
                 async with self._twitch.request("HEAD", stream_chunk_url) as head_response:
                     if head_response.status == 200:
@@ -430,7 +431,11 @@ class Channel:
                         self._watched_chunks[str(stream_chunk_url)] = None
                         if len(self._watched_chunks) > 256:
                             self._watched_chunks.popitem(last=False)
+                    elif head_response.status == 403:
+                        saw_forbidden = True
 
+            if not success and saw_forbidden and self._stream is not None:
+                self._stream._stream_url = None
             return success
         except Exception as exc:
             logger.debug(f"Send watch error: {exc}")
