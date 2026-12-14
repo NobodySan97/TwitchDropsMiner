@@ -312,6 +312,7 @@ class Twitch:
         self._last_gql_op: str = "None"
         self._stalled_channels: dict[int, datetime] = {}
         self._channel_last_progress: dict[int, float] = {}
+        self._channel_progressed: set[int] = set()
 
     async def get_session(self) -> aiohttp.ClientSession:
         if (session := self._session) is not None:
@@ -393,6 +394,7 @@ class Twitch:
         self._mnt_triggers.clear()
         self._claimed_drops.clear()
         self._channel_last_progress.clear()
+        self._channel_progressed.clear()
         # wait at least half a second + whatever it takes to complete the closing
         # this allows aiohttp to safely close the session
         await asyncio.sleep(start_time + 0.5 - time())
@@ -685,6 +687,18 @@ class Twitch:
                 for channel in ordered_channels:
                     channels[channel.id] = channel
                     channel.display(add=True)
+                # relink watching channel after cleanup,
+                # or stop watching it if it no longer qualifies
+                # NOTE: this replaces 'self.watching_channel's internal value with the new object
+                watching_channel = self.watching_channel.get_with_default(None)
+                if watching_channel is not None:
+                    new_watching = await self._relink_watching_channel(watching_channel, channels)
+                    if new_watching is not None:
+                        self.watch(new_watching, update_status=False)
+                    else:
+                        # we've removed a channel we were watching
+                        self.stop_watching()
+                    del new_watching
                 # subscribe to these channel's state updates
                 to_add_topics: list[WebsocketTopic] = []
                 for channel_id in channels:
@@ -699,20 +713,14 @@ class Twitch:
                         )
                     )
                 self.websocket.add_topics(to_add_topics)
-                # relink watching channel after cleanup,
-                # or stop watching it if it no longer qualifies
-                # NOTE: this replaces 'self.watching_channel's internal value with the new object
-                watching_channel = self.watching_channel.get_with_default(None)
-                if watching_channel is not None:
-                    new_watching: Channel | None = channels.get(watching_channel.id)
-                    if new_watching is not None and self.can_watch(new_watching):
-                        self.watch(new_watching, update_status=False)
-                    else:
-                        # we've removed a channel we were watching
-                        self.stop_watching()
-                    del new_watching
                 # pre-display the active drop with a substracted minute
-                for channel in channels.values():
+                active_watching = self.watching_channel.get_with_default(None)
+                display_candidates = (
+                    [active_watching, *channels.values()]
+                    if active_watching is not None
+                    else list(channels.values())
+                )
+                for channel in display_candidates:
                     # check if there's any channels we can watch first
                     if self.can_watch(channel):
                         if (
@@ -729,6 +737,8 @@ class Twitch:
                     to_add_topics,
                     ordered_channels,
                     watching_channel,
+                    active_watching,
+                    display_candidates,
                 )
             elif self._state is State.CHANNEL_SWITCH:
                 if self.settings.dump:
@@ -873,6 +883,7 @@ class Twitch:
                 if new_minutes > gql_drop.real_current_minutes:
                     gql_drop.update_minutes(new_minutes)
                     self._channel_last_progress[channel.id] = time()
+                    self._channel_progressed.add(channel.id)
                     self._stalled_channels.pop(channel.id, None)
                     drop_text: str = (
                         f"{gql_drop.name} ({gql_drop.campaign.game}, "
@@ -881,14 +892,17 @@ class Twitch:
                     logger.log(CALL, f"Drop progress from GQL: {drop_text}")
                     return True
 
-        # Check if drop progress has stalled on this channel for more than 4 minutes (240s)
+        # Allow 6 minutes for already-progressing channels (e.g. mid-roll ads / GQL lag),
+        # and 4 minutes for freshly selected channels that haven't shown progress yet.
+        stall_timeout = 360.0 if channel.id in self._channel_progressed else 240.0
         last_progress = self._channel_last_progress.setdefault(channel.id, time())
         elapsed = time() - last_progress
-        if elapsed >= 240.0:
+        if elapsed >= stall_timeout:
             logger.warning(
                 f"Drop progress on channel {channel.name} has not advanced for {int(elapsed // 60)} minutes. Penalizing channel."
             )
             self._channel_last_progress.pop(channel.id, None)
+            self._channel_progressed.discard(channel.id)
             self.penalize_channel(channel)
             self.stop_watching()
             self.change_state(State.CHANNEL_SWITCH)
@@ -929,8 +943,8 @@ class Twitch:
     def penalize_channel(self, channel: Channel, duration: timedelta = timedelta(minutes=30)) -> None:
         self._stalled_channels[channel.id] = datetime.now(timezone.utc) + duration
         logger.info(
-            f"Channel {channel.name} penalized for {int(duration.total_seconds() / 60)} "
-            "minutes due to stalled drop progress"
+            f"Channel {channel.name} temporarily skipped for {int(duration.total_seconds() / 60)} "
+            "minutes (stalled drop progress)"
         )
 
     def can_watch(self, channel: Channel) -> bool:
@@ -978,6 +992,53 @@ class Twitch:
             and channel.acl_based > watching_channel.acl_based
         )
 
+    async def _relink_watching_channel(
+        self, watching_channel: Channel, channels: OrderedDict[int, Channel]
+    ) -> Channel | None:
+        """
+        Relink an active watching channel after a channel refresh, preserving it even if it
+        slipped below the directory viewer limit as long as it remains live and earnable.
+        """
+        new_watching = channels.get(watching_channel.id)
+        if new_watching is not None:
+            if (
+                watching_channel._stream is not None
+                and new_watching._stream is not None
+                and watching_channel._stream.broadcast_id == new_watching._stream.broadcast_id
+            ):
+                new_watching._stream._stream_url = watching_channel._stream._stream_url
+                new_watching._watched_chunks = watching_channel._watched_chunks
+            return new_watching if self.can_watch(new_watching) else None
+
+        if watching_channel.id in self._stalled_channels or not (
+            watching_channel.acl_based
+            or (watching_channel.game is not None and watching_channel.game in self.wanted_games)
+        ):
+            return None
+
+        try:
+            refreshed = await watching_channel.get_stream()
+        except Exception as exc:
+            logger.debug(f"Failed to refresh watching channel {watching_channel.name}: {exc}")
+            return None
+        if refreshed is None:
+            watching_channel._stream = None
+            return None
+        if (
+            watching_channel._stream is not None
+            and watching_channel._stream.broadcast_id == refreshed.broadcast_id
+        ):
+            refreshed._stream_url = watching_channel._stream._stream_url
+        watching_channel._stream = refreshed
+        if not self.can_watch(watching_channel):
+            return None
+        if len(channels) >= MAX_CHANNELS:
+            _, tail_channel = channels.popitem()
+            tail_channel.remove()
+        channels[watching_channel.id] = watching_channel
+        watching_channel.display(add=True)
+        return watching_channel
+
     def watch(self, channel: Channel, *, update_status: bool = True):
         prev_channel = self.watching_channel.get_with_default(None)
         self.gui.tray.change_icon("active")
@@ -989,12 +1050,14 @@ class Twitch:
             self.gui.status.update(status_text)
         if prev_channel is None or prev_channel != channel:
             self._channel_last_progress[channel.id] = time()
+            self._channel_progressed.discard(channel.id)
             self.restart_watching()
 
     def stop_watching(self):
         watching = self.watching_channel.get_with_default(None)
         if watching is not None:
             self._channel_last_progress.pop(watching.id, None)
+            self._channel_progressed.discard(watching.id)
         self.gui.clear_drop()
         self.watching_channel.clear()
         self.gui.channels.clear_watching()
@@ -1139,6 +1202,9 @@ class Twitch:
             drop.display()
             # Immediately restart watching or fetch inventory to start the next drop
             if campaign.can_earn(watching_channel):
+                if watching_channel is not None:
+                    self._channel_last_progress[watching_channel.id] = time()
+                    self._channel_progressed.add(watching_channel.id)
                 self.restart_watching()
             else:
                 self.change_state(State.INVENTORY_FETCH)
@@ -1158,6 +1224,7 @@ class Twitch:
             drop.update_minutes(message["data"]["current_progress_min"])
             if watching_channel is not None:
                 self._channel_last_progress[watching_channel.id] = time()
+                self._channel_progressed.add(watching_channel.id)
                 self._stalled_channels.pop(watching_channel.id, None)
 
     @task_wrapper
@@ -1887,7 +1954,7 @@ class Twitch:
         return campaigns[0]
 
     async def get_live_streams(
-        self, game: Game, *, limit: int = 20, drops_enabled: bool = True
+        self, game: Game, *, limit: int = 30, drops_enabled: bool = True
     ) -> list[Channel]:
         if not game or not game.slug:
             return []
