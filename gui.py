@@ -1272,6 +1272,8 @@ class TrayIcon:
             "maint": Image_module.open(resource_path("icons/maint.ico")),
         }
         self._icon_state: str = "pickaxe"
+        self._linux_notify_proxy: Any = None
+        self._linux_notify_id: int = 0
         self._button = ttk.Button(master, command=self.minimize, text=_("gui", "tray", "minimize"))
 
         # Hides Tray button for macOS
@@ -1375,6 +1377,73 @@ class TrayIcon:
         if self._manager.pending_update is not None:
             self._manager.show_pending_update()
 
+    def _get_linux_notify_proxy(self) -> tuple[Any, Any]:
+        from gi.repository import Gio, GLib
+
+        if self._linux_notify_proxy is None:
+            conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            self._linux_notify_proxy = Gio.DBusProxy.new_sync(
+                conn,
+                0,
+                None,
+                "org.freedesktop.Notifications",
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications",
+                None,
+            )
+        return self._linux_notify_proxy, GLib
+
+    def _send_linux_notification(self, summary: str, body: str, timeout_ms: int) -> int | None:
+        try:
+            from gi.repository import Gio
+
+            proxy, GLib = self._get_linux_notify_proxy()
+            try:
+                icon_path = str(_ensure_linux_icon())
+            except Exception:
+                icon_path = ""
+            self._linux_notify_id = int(
+                proxy.call_sync(
+                    "Notify",
+                    GLib.Variant(
+                        "(susssasa{sv}i)",
+                        (
+                            self.TITLE,
+                            self._linux_notify_id,
+                            icon_path,
+                            summary,
+                            body,
+                            [],
+                            {"desktop-entry": GLib.Variant("s", "twitch-drops-miner")},
+                            timeout_ms,
+                        ),
+                    ),
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    None,
+                ).unpack()[0]
+            )
+            return self._linux_notify_id
+        except Exception:
+            return None
+
+    def _close_linux_notification(self, nid: int) -> None:
+        try:
+            from gi.repository import Gio
+
+            proxy, GLib = self._get_linux_notify_proxy()
+            proxy.call_sync(
+                "CloseNotification",
+                GLib.Variant("(u)", (nid,)),
+                Gio.DBusCallFlags.NONE,
+                -1,
+                None,
+            )
+            if self._linux_notify_id == nid:
+                self._linux_notify_id = 0
+        except Exception:
+            pass
+
     def notify(
         self, message: str, title: str | None = None, duration: float = 10
     ) -> asyncio.Task[None] | None:
@@ -1384,10 +1453,22 @@ class TrayIcon:
 
         if self.icon is not None and getattr(self.icon, "visible", False):
             icon = self.icon
+            notif_title = title or self.TITLE
 
             async def notifier():
                 with suppress(Exception):
-                    icon.notify(message, title or self.TITLE)
+                    if sys.platform == "linux":
+                        nid = await asyncio.to_thread(
+                            self._send_linux_notification,
+                            notif_title,
+                            message,
+                            int(duration * 1000),
+                        )
+                        if nid is not None:
+                            await asyncio.sleep(duration)
+                            await asyncio.to_thread(self._close_linux_notification, nid)
+                            return
+                    icon.notify(message, notif_title)
                     await asyncio.sleep(duration)
                     icon.remove_notification()
 
