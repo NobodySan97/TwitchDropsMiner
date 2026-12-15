@@ -314,6 +314,7 @@ class Twitch:
         self._channel_last_progress: dict[int, float] = {}
         self._channel_progressed: set[int] = set()
         self._last_inventory_progress_check: float = 0.0
+        self._last_inventory_loaded: float = 0.0
         self._external_drop_minutes: dict[str, int] = {}
         self._reloaded_external_drops: set[str] = set()
         self._progress_check_lock = asyncio.Lock()
@@ -400,6 +401,7 @@ class Twitch:
         self._channel_last_progress.clear()
         self._channel_progressed.clear()
         self._last_inventory_progress_check = 0.0
+        self._last_inventory_loaded = 0.0
         self._external_drop_minutes.clear()
         self._reloaded_external_drops.clear()
         # wait at least half a second + whatever it takes to complete the closing
@@ -866,13 +868,24 @@ class Twitch:
     def _track_external_drop(self, drop_id: str, new_minutes: int) -> bool:
         """
         Track progress on an untracked drop_id and allow at most one INVENTORY_FETCH
-        attempt per drop_id so untracked/global drops never trigger a reload loop.
+        attempt per drop_id (never right after an inventory load) so untracked/global
+        drops never trigger startup or periodic reload loops.
         """
         prev_minutes = self._external_drop_minutes.get(drop_id)
         self._external_drop_minutes[drop_id] = new_minutes
         advanced = new_minutes > prev_minutes if prev_minutes is not None else new_minutes > 0
         if advanced and drop_id not in self._reloaded_external_drops:
             self._reloaded_external_drops.add(drop_id)
+            if (time() - self._last_inventory_loaded) < 300.0:
+                logger.info(
+                    f"Ignoring untracked drop update shortly after inventory load "
+                    f"(drop_id={drop_id}, min={new_minutes})"
+                )
+                return False
+            logger.info(
+                f"Untracked drop advanced (drop_id={drop_id}, min={new_minutes}); "
+                "reloading inventory once."
+            )
             return True
         return False
 
@@ -2009,6 +2022,7 @@ class Twitch:
             self.inventory.append(campaign)
             self._campaigns[campaign.id] = campaign
         logger.info(f"Inventory loaded: {len(campaigns)} active/upcoming drop campaigns found.")
+        self._last_inventory_loaded = time()
         # concurrently add the campaigns into the GUI
         # NOTE: this fetches pictures from the CDN, so might be slow without a cache
         status_update(
