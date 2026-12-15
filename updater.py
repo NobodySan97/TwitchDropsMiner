@@ -38,6 +38,19 @@ def _strip_path_prefix(path_value: str, prefix: str) -> str:
     return os.pathsep.join(entries)
 
 
+def _persist_and_stop_tray(gui) -> None:
+    if hasattr(gui, "_twitch"):
+        try:
+            gui._twitch.save(force=True)
+        except Exception:
+            pass
+    if hasattr(gui, "tray"):
+        try:
+            gui.tray.stop()
+        except Exception:
+            pass
+
+
 def cleanup_old_executables():
     """
     Cleans up any leftover .old.* files from previous update cycles.
@@ -410,19 +423,15 @@ async def perform_update(gui, assets):
                 if k.startswith("_PYI_"):
                     env.pop(k)
 
+            # Persist state and stop tray icon before exiting/spawning new process
+            _persist_and_stop_tray(gui)
+
             # Cleanup temp_dir before spawning new process
             shutil.rmtree(temp_dir, ignore_errors=True)
 
             # Spawn detached process with original command line arguments
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
             subprocess.Popen([current_exe] + sys.argv[1:], env=env, creationflags=flags)
-
-            # Cleanly stop system tray icon before exit to avoid ghost tray icon
-            if hasattr(gui, "tray"):
-                try:
-                    gui.tray.stop()
-                except Exception:
-                    pass
 
             # Immediately terminate parent process to release lock file
             os._exit(0)
@@ -489,11 +498,7 @@ async def perform_update(gui, assets):
                 if old_appdir and "PATH" in env:
                     env["PATH"] = _strip_path_prefix(env["PATH"], old_appdir)
 
-            if hasattr(gui, "tray"):
-                try:
-                    gui.tray.stop()
-                except Exception:
-                    pass
+            _persist_and_stop_tray(gui)
 
             shutil.rmtree(temp_dir, ignore_errors=True)
             # In-place process replacement on Linux

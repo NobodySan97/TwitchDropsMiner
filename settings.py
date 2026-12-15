@@ -94,7 +94,7 @@ class Settings:
             return super().__setattr__(name, value)
         if name in self._settings:
             self._settings[name] = value  # type: ignore[literal-required]
-            self._altered = True
+            self.alter()
             return
         raise TypeError(f"{name} is missing a custom setter")
 
@@ -103,6 +103,7 @@ class Settings:
 
     def alter(self) -> None:
         self._altered = True
+        self.save()
 
     def save(self, *, force: bool = False) -> None:
         if self._altered or force:
