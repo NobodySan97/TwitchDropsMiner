@@ -498,8 +498,16 @@ async def perform_update(gui, assets):
             shutil.rmtree(temp_dir, ignore_errors=True)
 
             # Spawn detached process with original command line arguments
+            restart_args = [arg for arg in sys.argv[1:] if arg != "--test-update"]
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-            subprocess.Popen([current_exe] + sys.argv[1:], env=env, creationflags=flags)
+            subprocess.Popen(
+                [current_exe] + restart_args,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=flags,
+            )
 
             # Immediately terminate parent process to release lock file
             os._exit(0)
@@ -520,9 +528,13 @@ async def perform_update(gui, assets):
             _persist_and_stop_tray(gui)
 
             shutil.rmtree(temp_dir, ignore_errors=True)
+            restart_args = [arg for arg in sys.argv[1:] if arg != "--test-update"]
             subprocess.Popen(
-                [current_exe] + sys.argv[1:],
+                [current_exe] + restart_args,
                 env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 start_new_session=True,
                 close_fds=True,
             )

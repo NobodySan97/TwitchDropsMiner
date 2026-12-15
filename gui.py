@@ -1815,10 +1815,19 @@ class InventoryOverview:
             text=f"{_('gui', 'inventory', 'allowed_channels')}\n{allowed_text}",
             takefocus=False,
         ).grid(column=1, row=4, sticky="nw", padx=4)
-        # Image
-        campaign_image = await self._cache.get(campaign.image_url, size=(108, 144))
+        # Fetch campaign boxart and all benefit images concurrently
+        benefit_reqs = [
+            self._cache.get(benefit.image_url, (80, 80))
+            for drop in campaign.drops
+            for benefit in drop.benefits
+        ]
+        all_images: list[PhotoImage] = await asyncio.gather(
+            self._cache.get(campaign.image_url, size=(108, 144)),
+            *benefit_reqs,
+        )
         if not campaign_frame.winfo_exists():
             return
+        campaign_image = all_images[0]
         camp_lbl = ttk.Label(campaign_frame, image=campaign_image)
         camp_lbl.image = campaign_image
         camp_lbl.grid(column=0, row=1, rowspan=4)
@@ -1830,16 +1839,15 @@ class InventoryOverview:
         drops_row = ttk.Frame(campaign_frame)
         drops_row.grid(column=3, row=0, rowspan=5, sticky="nsew", padx=4)
         drops_row.rowconfigure(0, weight=1)
+        img_offset = 1
         for drop_idx, drop in enumerate(campaign.drops):
             drop_frame = ttk.Frame(drops_row, relief="ridge", borderwidth=1, padding=5)
             drop_frame.grid(column=drop_idx, row=0, padx=4)
             benefits_frame = ttk.Frame(drop_frame)
             benefits_frame.grid(column=0, row=0)
-            benefit_images: list[PhotoImage] = await asyncio.gather(
-                *(self._cache.get(benefit.image_url, (80, 80)) for benefit in drop.benefits)
-            )
-            if not campaign_frame.winfo_exists():
-                return
+            benefit_count = len(drop.benefits)
+            benefit_images = all_images[img_offset : img_offset + benefit_count]
+            img_offset += benefit_count
             for benefit_idx, (benefit, image) in enumerate(zip(drop.benefits, benefit_images)):
                 b_lbl = ttk.Label(
                     benefits_frame,

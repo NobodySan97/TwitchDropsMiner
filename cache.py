@@ -54,7 +54,7 @@ class ImageCache:
         self._images: dict[ImageHash, Image] = {}
         self._photos: dict[tuple[ImageHash, ImageSize], PhotoImage] = {}
         self._lock = asyncio.Lock()
-        self._net_sem = asyncio.Semaphore(16)
+        self._net_sem = asyncio.Semaphore(24)
         self._inflight: dict[URLType, asyncio.Future[tuple[ImageHash, Image] | None]] = {}
         self._altered: bool = False
         # cleanup the URLs
