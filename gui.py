@@ -13,7 +13,6 @@ import tkinter as tk
 from pathlib import Path
 from contextlib import suppress
 from collections import abc
-from textwrap import dedent
 from math import log10, ceil
 from tkinter.font import Font, nametofont
 from functools import partial, cached_property
@@ -87,20 +86,21 @@ def _ensure_linux_icon() -> Path:
 
 
 def _linux_desktop_entry_contents(exec_cmd: str, icon_value: str, *, autostart: bool = False) -> str:
-    extra = "X-GNOME-Autostart-enabled=true" if autostart else "Categories=Utility;Game;\nStartupNotify=true"
-    return dedent(
-        f"""
-        [Desktop Entry]
-        Type=Application
-        Name=Twitch Drops Miner
-        Comment=Mine timed drops on Twitch
-        Exec={exec_cmd}
-        Icon={icon_value}
-        StartupWMClass=Twitch-drops-miner
-        Terminal=false
-        {extra}
-        """
-    ).lstrip()
+    lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        "Name=Twitch Drops Miner",
+        "Comment=Mine timed drops on Twitch",
+        f"Exec={exec_cmd}",
+        f"Icon={icon_value}",
+        "StartupWMClass=Twitch-drops-miner",
+        "Terminal=false",
+    ]
+    if autostart:
+        lines.append("X-GNOME-Autostart-enabled=true")
+    else:
+        lines.extend(["Categories=Utility;Game;", "StartupNotify=true"])
+    return "\n".join(lines) + "\n"
 
 
 def _ensure_linux_desktop_entry() -> None:

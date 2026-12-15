@@ -51,6 +51,79 @@ def _persist_and_stop_tray(gui) -> None:
             pass
 
 
+def _build_clean_restart_env(mode: str, system: str) -> dict[str, str]:
+    env = os.environ.copy()
+    old_meipass = env.pop("_MEIPASS", None)
+    env.pop("_MEIPASS2", None)
+    for k in list(env.keys()):
+        if k.startswith("_PYI_"):
+            env.pop(k)
+
+    if system == "linux":
+        if "LD_LIBRARY_PATH_ORIG" in env:
+            orig_ld = env.pop("LD_LIBRARY_PATH_ORIG")
+            if orig_ld:
+                env["LD_LIBRARY_PATH"] = orig_ld
+            else:
+                env.pop("LD_LIBRARY_PATH", None)
+        elif old_meipass and "LD_LIBRARY_PATH" in env:
+            cleaned_ld = _strip_path_prefix(env["LD_LIBRARY_PATH"], old_meipass)
+            if cleaned_ld:
+                env["LD_LIBRARY_PATH"] = cleaned_ld
+            else:
+                env.pop("LD_LIBRARY_PATH", None)
+
+        if mode == "appimage":
+            for k in list(env.keys()):
+                if k.startswith("APPRUN_ORIGINAL_"):
+                    orig_name = k[len("APPRUN_ORIGINAL_"):]
+                    orig_val = env.pop(k)
+                    if orig_val:
+                        env[orig_name] = orig_val
+                    else:
+                        env.pop(orig_name, None)
+
+            old_appdir = env.pop("APPDIR", None)
+            for k in list(env.keys()):
+                if k.startswith(("APPDIR", "APPRUN_", "APPIMAGE")):
+                    env.pop(k, None)
+            for k in (
+                "ARGV0",
+                "OWD",
+                "PYTHONHOME",
+                "PYTHONPATH",
+                "TCL_LIBRARY",
+                "TK_LIBRARY",
+                "TKPATH",
+                "GI_TYPELIB_PATH",
+                "GTK_DATA_PREFIX",
+                "GTK_EXE_PREFIX",
+                "GDK_PIXBUF_MODULEDIR",
+                "GDK_PIXBUF_MODULE_FILE",
+                "GIO_MODULE_DIR",
+            ):
+                env.pop(k, None)
+
+            if "LD_PRELOAD" in env and "libapprun_hooks.so" in env["LD_PRELOAD"]:
+                kept = [p for p in env["LD_PRELOAD"].split(":") if p and os.path.basename(p) != "libapprun_hooks.so"]
+                if kept:
+                    env["LD_PRELOAD"] = ":".join(kept)
+                else:
+                    env.pop("LD_PRELOAD", None)
+
+            if old_appdir:
+                if "LD_LIBRARY_PATH" in env:
+                    cleaned_ld = _strip_path_prefix(env["LD_LIBRARY_PATH"], old_appdir)
+                    if cleaned_ld:
+                        env["LD_LIBRARY_PATH"] = cleaned_ld
+                    else:
+                        env.pop("LD_LIBRARY_PATH", None)
+                if "PATH" in env:
+                    env["PATH"] = _strip_path_prefix(env["PATH"], old_appdir)
+
+    return env
+
+
 def cleanup_old_executables():
     """
     Cleans up any leftover .old.* files from previous update cycles.
@@ -415,13 +488,8 @@ async def perform_update(gui, assets):
                     os.rename(old_exe, current_exe)
                 raise copy_err
 
-            # PyInstaller clean environment
-            env = os.environ.copy()
-            env.pop("_MEIPASS2", None)
-            env.pop("_MEIPASS", None)
-            for k in list(env.keys()):
-                if k.startswith("_PYI_"):
-                    env.pop(k)
+            # Clean environment and restart detached process
+            env = _build_clean_restart_env(mode, system)
 
             # Persist state and stop tray icon before exiting/spawning new process
             _persist_and_stop_tray(gui)
@@ -437,7 +505,7 @@ async def perform_update(gui, assets):
             os._exit(0)
 
         else:
-            # Linux: rename old, copy new, chmod, and replace process with clean environment
+            # Linux: rename old, copy new, chmod, and spawn clean detached process
             old_exe = current_exe + f".old.{int(time.time())}"
             os.rename(current_exe, old_exe)
             try:
@@ -448,61 +516,17 @@ async def perform_update(gui, assets):
                     os.rename(old_exe, current_exe)
                 raise copy_err
 
-            env = os.environ.copy()
-            old_meipass = env.pop("_MEIPASS", None)
-            env.pop("_MEIPASS2", None)
-            for k in list(env.keys()):
-                if k.startswith("_PYI_"):
-                    env.pop(k)
-            if "LD_LIBRARY_PATH_ORIG" in env:
-                orig_ld = env.pop("LD_LIBRARY_PATH_ORIG")
-                if orig_ld:
-                    env["LD_LIBRARY_PATH"] = orig_ld
-                else:
-                    env.pop("LD_LIBRARY_PATH", None)
-            elif old_meipass and "LD_LIBRARY_PATH" in env:
-                cleaned_ld = _strip_path_prefix(env["LD_LIBRARY_PATH"], old_meipass)
-                if cleaned_ld:
-                    env["LD_LIBRARY_PATH"] = cleaned_ld
-                else:
-                    env.pop("LD_LIBRARY_PATH", None)
-
-            if mode == "appimage":
-                old_appdir = env.pop("APPDIR", None)
-                for key in (
-                    "APPIMAGE",
-                    "ARGV0",
-                    "OWD",
-                    "PYTHONHOME",
-                    "PYTHONPATH",
-                    "TCL_LIBRARY",
-                    "TK_LIBRARY",
-                    "TKPATH",
-                    "APPDIR_LIBRARY_PATH",
-                    "APPDIR_EXEC_PATH",
-                    "APPDIR_EXEC_ARGS",
-                ):
-                    env.pop(key, None)
-                if "APPRUN_ORIGINAL_LD_LIBRARY_PATH" in env:
-                    orig_ld = env.pop("APPRUN_ORIGINAL_LD_LIBRARY_PATH")
-                    if orig_ld:
-                        env["LD_LIBRARY_PATH"] = orig_ld
-                    else:
-                        env.pop("LD_LIBRARY_PATH", None)
-                elif old_appdir and "LD_LIBRARY_PATH" in env:
-                    cleaned_ld = _strip_path_prefix(env["LD_LIBRARY_PATH"], old_appdir)
-                    if cleaned_ld:
-                        env["LD_LIBRARY_PATH"] = cleaned_ld
-                    else:
-                        env.pop("LD_LIBRARY_PATH", None)
-                if old_appdir and "PATH" in env:
-                    env["PATH"] = _strip_path_prefix(env["PATH"], old_appdir)
-
+            env = _build_clean_restart_env(mode, system)
             _persist_and_stop_tray(gui)
 
             shutil.rmtree(temp_dir, ignore_errors=True)
-            # In-place process replacement on Linux
-            os.execve(current_exe, [current_exe] + sys.argv[1:], env)
+            subprocess.Popen(
+                [current_exe] + sys.argv[1:],
+                env=env,
+                start_new_session=True,
+                close_fds=True,
+            )
+            os._exit(0)
 
     except asyncio.CancelledError:
         pass
