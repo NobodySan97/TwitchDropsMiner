@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import io
@@ -53,6 +54,8 @@ class ImageCache:
         self._images: dict[ImageHash, Image] = {}
         self._photos: dict[tuple[ImageHash, ImageSize], PhotoImage] = {}
         self._lock = asyncio.Lock()
+        self._net_sem = asyncio.Semaphore(16)
+        self._inflight: dict[URLType, asyncio.Future[tuple[ImageHash, Image] | None]] = {}
         self._altered: bool = False
         # cleanup the URLs
         hash_counts: dict[ImageHash, int] = {}
@@ -99,6 +102,42 @@ class ImageCache:
         bits = ''.join('1' if px >= avg_pixel else '0' for px in pixel_data)
         return ImageHash(f"{int(bits, 2):025x}.png")
 
+    @staticmethod
+    def _open_cached_image_sync(path: Path) -> Image | None:
+        try:
+            loaded = Image_module.open(path)
+            loaded.load()
+            return loaded
+        except (FileNotFoundError, Image_module.UnidentifiedImageError, OSError):
+            return None
+
+    def _decode_hash_save_sync(self, raw_bytes: bytes) -> tuple[ImageHash, Image] | None:
+        try:
+            loaded = Image_module.open(io.BytesIO(raw_bytes))
+            loaded.load()
+            img_hash = self._hash(loaded)
+            loaded.save(CACHE_PATH / img_hash)
+            return img_hash, loaded
+        except Exception:
+            return None
+
+    @staticmethod
+    def _resize_image_sync(image: Image, size: ImageSize) -> Image:
+        if image.size == size:
+            return image
+        try:
+            return image.resize(size, Image_module.Resampling.LANCZOS)
+        except OSError:
+            return Image_module.new("RGB", size, (255, 255, 255))
+
+    def _prune_caches_locked(self) -> None:
+        if len(self._images) > 512:
+            for k in list(self._images.keys())[:64]:
+                del self._images[k]
+        if len(self._photos) > 512:
+            for k in list(self._photos.keys())[:64]:
+                del self._photos[k]
+
     async def get(self, url: URLType, size: ImageSize | None = None) -> PhotoImage:
         if not url:
             image = Image_module.new("RGBA", (10, 10), (0, 0, 0, 0))
@@ -108,113 +147,112 @@ class ImageCache:
             async with self._lock:
                 if photo_key in self._photos:
                     return self._photos[photo_key]
-                if image.size != size:
-                    image = image.resize(size)
-                photo = PhotoImage(master=self._root, image=image)
+            resized = await asyncio.to_thread(self._resize_image_sync, image, size)
+            async with self._lock:
+                if photo_key in self._photos:
+                    return self._photos[photo_key]
+                photo = PhotoImage(master=self._root, image=resized)
                 self._photos[photo_key] = photo
                 return photo
 
-        # 1. Fast cache check under lock
+        # 1. Fast in-memory cache check under lock
+        inflight_fut: asyncio.Future[tuple[ImageHash, Image] | None] | None = None
+        is_owner = False
         async with self._lock:
             img_hash: ImageHash | None = self._hashes.get(url, {}).get("hash")  # type: ignore[assignment]
             image: Image | None = None
             if img_hash:
                 self._hashes[url]["expires"] = self._new_expires()
-                if img_hash in self._images:
-                    image = self._images[img_hash]
-                else:
-                    try:
-                        loaded = Image_module.open(CACHE_PATH / img_hash)
-                        loaded.load()  # force full decode so broken data is caught here
-                        self._images[img_hash] = image = loaded
-                    except (FileNotFoundError, Image_module.UnidentifiedImageError, OSError):
-                        pass
-
+                image = self._images.get(img_hash)
             if image is not None:
-                if size is None:
-                    size = image.size
-                photo_key = (img_hash, size)
+                target_size = size if size is not None else image.size
+                photo_key = (img_hash, target_size)  # type: ignore[arg-type]
                 if photo_key in self._photos:
                     photo = self._photos.pop(photo_key)
                     self._photos[photo_key] = photo
                     return photo
-                if image.size != size:
-                    try:
-                        resized = image.resize(size, Image_module.Resampling.LANCZOS)
-                    except OSError:
-                        resized = Image_module.new("RGB", size, (255, 255, 255))
+
+        # 2. Load from disk off the event loop if hashed on disk
+        if image is None and img_hash:
+            loaded = await asyncio.to_thread(self._open_cached_image_sync, CACHE_PATH / img_hash)
+            if loaded is not None:
+                async with self._lock:
+                    image = self._images.setdefault(img_hash, loaded)
+                    self._prune_caches_locked()
+
+        # 3. Network fetch deduplicated per URL & capped by semaphore
+        if image is None:
+            async with self._lock:
+                # Re-check in case another task completed while we waited
+                cached_hash: ImageHash | None = self._hashes.get(url, {}).get("hash")  # type: ignore[assignment]
+                if cached_hash and cached_hash in self._images:
+                    img_hash = cached_hash
+                    image = self._images[cached_hash]
                 else:
-                    resized = image
-                self._photos[photo_key] = photo = PhotoImage(master=self._root, image=resized)
-                if len(self._images) > 512:
-                    for k in list(self._images.keys())[:64]:
-                        del self._images[k]
-                if len(self._photos) > 512:
-                    for k in list(self._photos.keys())[:64]:
-                        del self._photos[k]
-                return photo
+                    inflight_fut = self._inflight.get(url)
+                    if inflight_fut is None:
+                        inflight_fut = asyncio.get_running_loop().create_future()
+                        self._inflight[url] = inflight_fut
+                        is_owner = True
 
-        # 2. Network fetch WITHOUT holding lock!
-        image = None
-        try:
-            session = await self._twitch.get_session()
-            timeout = aiohttp.ClientTimeout(total=4.0)
-            proxy = self._twitch.settings.proxy
-            proxy_url = str(proxy) if proxy and proxy.host else None
-            async with session.get(url, timeout=timeout, proxy=proxy_url) as response:
-                if response.status == 200:
-                    loaded = Image_module.open(io.BytesIO(await response.read()))
-                    loaded.load()
-                    image = loaded
-        except Exception:
-            pass
+            if image is None:
+                if is_owner:
+                    result: tuple[ImageHash, Image] | None = None
+                    try:
+                        raw_bytes: bytes | None = None
+                        async with self._net_sem:
+                            session = await self._twitch.get_session()
+                            timeout = aiohttp.ClientTimeout(total=4.0)
+                            proxy = self._twitch.settings.proxy
+                            proxy_url = str(proxy) if proxy and proxy.host else None
+                            async with session.get(url, timeout=timeout, proxy=proxy_url) as response:
+                                if response.status == 200:
+                                    raw_bytes = await response.read()
+                        if raw_bytes:
+                            result = await asyncio.to_thread(self._decode_hash_save_sync, raw_bytes)
+                        if result is not None:
+                            new_hash, new_img = result
+                            async with self._lock:
+                                self._images[new_hash] = new_img
+                                self._hashes[url] = {
+                                    "hash": new_hash,
+                                    "expires": self._new_expires(),
+                                }
+                                self._altered = True
+                                self._prune_caches_locked()
+                    except Exception:
+                        result = None
+                    finally:
+                        async with self._lock:
+                            self._inflight.pop(url, None)
+                        if not inflight_fut.done():
+                            inflight_fut.set_result(result)
+                else:
+                    result = await inflight_fut
 
-        is_fallback = image is None
-        if is_fallback:
-            # use a blank transparent image as a fallback
-            image = Image_module.new("RGBA", (10, 10), (0, 0, 0, 0))
-
-        # 3. Store result under lock
-        async with self._lock:
-            if url in self._hashes and self._hashes[url]["hash"] in self._images:
-                img_hash = self._hashes[url]["hash"]
-                image = self._images[img_hash]
-            else:
-                try:
-                    img_hash = self._hash(image)
-                    self._images[img_hash] = image
-                    if not is_fallback:
-                        image.save(CACHE_PATH / img_hash)
-                except Exception:
+                if result is not None:
+                    img_hash, image = result
+                else:
                     img_hash = ImageHash("fallback.png")
+                    image = Image_module.new("RGBA", (10, 10), (0, 0, 0, 0))
 
-                if not is_fallback and url:
-                    self._hashes[url] = {
-                        "hash": img_hash,
-                        "expires": self._new_expires(),
-                    }
-                    self._altered = True
+        target_size = size if size is not None else image.size
+        assert img_hash is not None
+        photo_key = (img_hash, target_size)
 
-            if size is None:
-                size = image.size
-            photo_key = (img_hash, size)
+        async with self._lock:
             if photo_key in self._photos:
                 photo = self._photos.pop(photo_key)
                 self._photos[photo_key] = photo
                 return photo
-            if image.size != size:
-                try:
-                    resized = image.resize(size, Image_module.Resampling.LANCZOS)
-                except OSError:
-                    # broken image data surfaced during resize; fall back to blank placeholder
-                    resized = Image_module.new("RGB", size, (255, 255, 255))
-            else:
-                resized = image
+
+        # 4. Resize off the event loop, then create PhotoImage on the main Tk thread
+        resized = await asyncio.to_thread(self._resize_image_sync, image, target_size)
+        async with self._lock:
+            if photo_key in self._photos:
+                photo = self._photos.pop(photo_key)
+                self._photos[photo_key] = photo
+                return photo
             self._photos[photo_key] = photo = PhotoImage(master=self._root, image=resized)
-            if len(self._images) > 512:
-                for k in list(self._images.keys())[:64]:
-                    del self._images[k]
-            if len(self._photos) > 512:
-                for k in list(self._photos.keys())[:64]:
-                    del self._photos[k]
+            self._prune_caches_locked()
             return photo

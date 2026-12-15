@@ -69,6 +69,54 @@ TK_PADDING = Union[int, Tuple[int, int], Tuple[int, int, int], Tuple[int, int, i
 DIGITS = ceil(log10(WS_TOPICS_LIMIT))
 
 
+def _linux_data_dir() -> Path:
+    if xdg_data := os.environ.get("XDG_DATA_HOME"):
+        return Path(xdg_data).expanduser()
+    return Path("~/.local/share").expanduser()
+
+
+def _ensure_linux_icon() -> Path:
+    data_dir = _linux_data_dir()
+    icon_path = data_dir / "icons" / "hicolor" / "128x128" / "apps" / "twitch-drops-miner.png"
+    if not icon_path.exists():
+        icon_path.parent.mkdir(parents=True, exist_ok=True)
+        with Image_module.open(resource_path("icons/pickaxe.ico")) as img:
+            img = img.convert("RGBA").resize((128, 128), Image_module.Resampling.LANCZOS)
+            img.save(icon_path, format="PNG")
+    return icon_path
+
+
+def _linux_desktop_entry_contents(exec_cmd: str, icon_value: str, *, autostart: bool = False) -> str:
+    extra = "X-GNOME-Autostart-enabled=true" if autostart else "Categories=Utility;Game;\nStartupNotify=true"
+    return dedent(
+        f"""
+        [Desktop Entry]
+        Type=Application
+        Name=Twitch Drops Miner
+        Comment=Mine timed drops on Twitch
+        Exec={exec_cmd}
+        Icon={icon_value}
+        StartupWMClass=Twitch-drops-miner
+        Terminal=false
+        {extra}
+        """
+    ).lstrip()
+
+
+def _ensure_linux_desktop_entry() -> None:
+    if sys.platform != "linux" or not IS_PACKAGED:
+        return
+    try:
+        icon_value = str(_ensure_linux_icon())
+        desktop_file = _linux_data_dir() / "applications" / "twitch-drops-miner.desktop"
+        desktop_file.parent.mkdir(parents=True, exist_ok=True)
+        contents = _linux_desktop_entry_contents(f'"{SELF_PATH.resolve()!s}"', icon_value)
+        if not desktop_file.exists() or desktop_file.read_text(encoding="utf8") != contents:
+            desktop_file.write_text(contents, encoding="utf8")
+    except Exception as exc:
+        logger.debug(f"Failed to register Linux desktop entry: {exc}")
+
+
 ######################
 # GUI ELEMENTS START #
 ######################
@@ -1501,6 +1549,7 @@ class InventoryOverview:
         self._canvas.create_window(0, 0, anchor="nw", window=self._main_frame)
         self._campaigns: dict[DropsCampaign, CampaignDisplay] = {}
         self._drops: dict[str, ttk.Label] = {}
+        self._canvas_update_job: str | None = None
 
     def configure_theme(self, *, bg: str):
         # Canvas background needs manual control
@@ -1580,6 +1629,15 @@ class InventoryOverview:
     def _canvas_update(self, event: tk.Event[tk.Canvas] | None = None):
         self._canvas.update_idletasks()
         self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+
+    def _flush_canvas_update(self) -> None:
+        self._canvas_update_job = None
+        if self._canvas.winfo_exists():
+            self._canvas_update()
+
+    def _schedule_canvas_update(self) -> None:
+        if self._canvas_update_job is None and self._canvas.winfo_exists():
+            self._canvas_update_job = self._canvas.after_idle(self._flush_canvas_update)
 
     def _on_mousewheel(self, event: tk.Event[tk.Misc]):
         if sys.platform == "darwin":
@@ -1706,11 +1764,15 @@ class InventoryOverview:
             self._drops[drop.id] = label = ttk.Label(drop_frame, justify=tk.CENTER)
             self.update_progress(drop, label)
             label.grid(column=0, row=1)
+        self._update_visibility(campaign)
         if self._manager.tabs.current_tab() == 1:
-            self._update_visibility(campaign)
-            self._canvas_update()
+            self._schedule_canvas_update()
 
     def clear(self) -> None:
+        if self._canvas_update_job is not None:
+            with suppress(tk.TclError):
+                self._canvas.after_cancel(self._canvas_update_job)
+            self._canvas_update_job = None
         for child in self._main_frame.winfo_children():
             child.destroy()
         self._drops.clear()
@@ -2198,19 +2260,13 @@ class SettingsPanel:
             try:
                 if enabled:
                     autostart_file.parent.mkdir(parents=True, exist_ok=True)
-                    file_contents: str = dedent(
-                        f"""
-                        [Desktop Entry]
-                        Type=Application
-                        Name=Twitch Drops Miner
-                        Comment=Mine timed drops on Twitch
-                        Exec={self._get_autostart_path()}
-                        Icon=twitch-drops-miner
-                        StartupWMClass=Twitch-drops-miner
-                        Terminal=false
-                        X-GNOME-Autostart-enabled=true
-                        """
-                    ).lstrip()
+                    try:
+                        icon_value = str(_ensure_linux_icon())
+                    except Exception:
+                        icon_value = "twitch-drops-miner"
+                    file_contents = _linux_desktop_entry_contents(
+                        self._get_autostart_path(), icon_value, autostart=True
+                    )
                     with autostart_file.open('w', encoding="utf8") as file:
                         file.write(file_contents)
                 else:
@@ -2559,6 +2615,7 @@ class GUIManager:
         self._root = root = Tk(className="twitch-drops-miner")
         # withdraw immediately to prevent the window from flashing
         self._root.withdraw()
+        _ensure_linux_desktop_entry()
         # root.resizable(False, True)
         set_root_icon(root, resource_path("icons/pickaxe.ico"))
         root.title(WINDOW_TITLE)  # window title
