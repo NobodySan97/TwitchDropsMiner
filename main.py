@@ -15,6 +15,7 @@ if __name__ == "__main__":
     import logging
     import argparse
     import warnings
+    import threading
     import traceback
     import tkinter as tk
     from contextlib import suppress
@@ -260,7 +261,12 @@ if __name__ == "__main__":
         # because the user can alter some settings between app termination and closing the window
         client.save(force=True)
         client.gui.stop()
+        # Guard against XWayland/Tk destroy or executor shutdown hanging after state is saved
+        exit_timer = threading.Timer(2.0, os._exit, args=(exit_status,))
+        exit_timer.daemon = True
+        exit_timer.start()
         client.gui.close_window()
+        logging.shutdown()
         sys.exit(exit_status)
 
     file = None
