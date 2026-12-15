@@ -1264,6 +1264,7 @@ class TrayIcon:
     def __init__(self, manager: GUIManager, master: ttk.Widget):
         self._manager = manager
         self.icon: pystray.Icon | None = None  # type: ignore[unused-ignore]
+        self._thread: threading.Thread | None = None
         self._icon_images: dict[str, Image_module.Image] = {
             "pickaxe": Image_module.open(resource_path("icons/pickaxe.ico")),
             "active": Image_module.open(resource_path("icons/active.ico")),
@@ -1323,7 +1324,7 @@ class TrayIcon:
 
         # we need this because tray icon lives in a separate thread
         def bridge(func):
-            return lambda: loop.call_soon_threadsafe(func)
+            return lambda: None if loop.is_closed() else loop.call_soon_threadsafe(func)
 
         menu = pystray.Menu(
             pystray.MenuItem(
@@ -1338,8 +1339,9 @@ class TrayIcon:
         self.icon = pystray.Icon(
             "Twitch Drops Miner", self._icon_images[self._icon_state], self.get_title(drop), menu
         )
-        # self.icon.run_detached()
-        loop.run_in_executor(None, self.icon.run)
+        # Run as a daemon thread so GTK/AppIndicator loop teardown cannot hang asyncio.run() on exit
+        self._thread = threading.Thread(target=self.icon.run, name="TrayIcon", daemon=True)
+        self._thread.start()
 
     def _on_tray_update_clicked(self):
         self.restore()
@@ -1347,8 +1349,13 @@ class TrayIcon:
 
     def stop(self):
         if self.icon is not None:
-            self.icon.stop()
+            with suppress(Exception):
+                self.icon.stop()
             self.icon = None
+        if self._thread is not None:
+            if self._thread.is_alive():
+                self._thread.join(timeout=1.0)
+            self._thread = None
 
     def quit(self):
         self._manager.close()
