@@ -315,6 +315,7 @@ class Twitch:
         self._channel_progressed: set[int] = set()
         self._last_inventory_progress_check: float = 0.0
         self._external_drop_minutes: dict[str, int] = {}
+        self._reloaded_external_drops: set[str] = set()
         self._progress_check_lock = asyncio.Lock()
 
     async def get_session(self) -> aiohttp.ClientSession:
@@ -400,6 +401,7 @@ class Twitch:
         self._channel_progressed.clear()
         self._last_inventory_progress_check = 0.0
         self._external_drop_minutes.clear()
+        self._reloaded_external_drops.clear()
         # wait at least half a second + whatever it takes to complete the closing
         # this allows aiohttp to safely close the session
         await asyncio.sleep(start_time + 0.5 - time())
@@ -861,6 +863,19 @@ class Twitch:
             sleep_duration = max(0.0, (interval + jitter) - (time() - last_sent))
             await self._watch_sleep(sleep_duration)
 
+    def _track_external_drop(self, drop_id: str, new_minutes: int) -> bool:
+        """
+        Track progress on an untracked drop_id and allow at most one INVENTORY_FETCH
+        attempt per drop_id so untracked/global drops never trigger a reload loop.
+        """
+        prev_minutes = self._external_drop_minutes.get(drop_id)
+        self._external_drop_minutes[drop_id] = new_minutes
+        advanced = new_minutes > prev_minutes if prev_minutes is not None else new_minutes > 0
+        if advanced and drop_id not in self._reloaded_external_drops:
+            self._reloaded_external_drops.add(drop_id)
+            return True
+        return False
+
     def _mark_channel_progress(self, channel: Channel) -> None:
         self._channel_last_progress[channel.id] = time()
         self._channel_progressed.add(channel.id)
@@ -931,12 +946,11 @@ class Twitch:
                             )
                 elif channel_matches_campaign and isinstance(new_minutes, int):
                     prev_minutes = self._external_drop_minutes.get(drop_id)
-                    self._external_drop_minutes[drop_id] = new_minutes
-                    if (prev_minutes is not None and new_minutes > prev_minutes) or (
-                        prev_minutes is None and new_minutes > 0
-                    ):
+                    if self._track_external_drop(drop_id, new_minutes):
                         progressed = True
                         needs_inventory_reload = True
+                    elif prev_minutes is not None and new_minutes > prev_minutes:
+                        progressed = True
 
         if progressed:
             self._mark_channel_progress(channel)
@@ -996,9 +1010,7 @@ class Twitch:
                         logger.log(CALL, f"Drop progress from GQL: {drop_text}")
                         return True
                 elif drop_id and isinstance(new_minutes, int):
-                    prev_minutes = self._external_drop_minutes.get(drop_id)
-                    self._external_drop_minutes[drop_id] = new_minutes
-                    if prev_minutes is None or new_minutes > prev_minutes:
+                    if self._track_external_drop(drop_id, new_minutes):
                         self._mark_channel_progress(channel)
                         self.change_state(State.INVENTORY_FETCH)
                         return True
@@ -1346,12 +1358,9 @@ class Twitch:
                 self._mark_channel_progress(watching_channel)
         elif drop is None and watching_channel is not None:
             ws_minutes = message["data"].get("current_progress_min")
-            if isinstance(ws_minutes, int):
-                prev_ws = self._external_drop_minutes.get(drop_id)
-                self._external_drop_minutes[drop_id] = ws_minutes
-                if prev_ws is None or ws_minutes > prev_ws:
-                    self._mark_channel_progress(watching_channel)
-                    self.change_state(State.INVENTORY_FETCH)
+            if isinstance(ws_minutes, int) and self._track_external_drop(drop_id, ws_minutes):
+                self._mark_channel_progress(watching_channel)
+                self.change_state(State.INVENTORY_FETCH)
 
     @task_wrapper
     async def process_notifications(self, user_id: int, message: JsonType):
