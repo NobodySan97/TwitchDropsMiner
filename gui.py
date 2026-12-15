@@ -2127,16 +2127,17 @@ class SettingsPanel:
         if self._vars["tray"].get():
             flags.append("--tray")
         if not IS_PACKAGED:
-            # non-packaged autostart has to be done through the venv path pythonw
-            return f"\"{SCRIPTS_PATH / 'pythonw'!s}\" {self._get_self_path()} {' '.join(flags)}"
-        return f"{self._get_self_path()} {' '.join(flags)}"
+            # non-packaged autostart uses pythonw on Windows and sys.executable on POSIX
+            interpreter = str(SCRIPTS_PATH / "pythonw") if sys.platform == "win32" else sys.executable
+            parts = [f'"{interpreter}"', self._get_self_path(), *flags]
+            return " ".join(parts)
+        parts = [self._get_self_path(), *flags]
+        return " ".join(parts)
 
     def _get_linux_autostart_filepath(self) -> Path:
         autostart_folder: Path = Path("~/.config/autostart").expanduser()
-        if (config_home := os.environ.get("XDG_CONFIG_HOME")) is not None:
-            config_autostart: Path = Path(config_home, "autostart").expanduser()
-            if config_autostart.exists():
-                autostart_folder = config_autostart
+        if config_home := os.environ.get("XDG_CONFIG_HOME"):
+            autostart_folder = Path(config_home, "autostart").expanduser()
         return autostart_folder / f"{self.AUTOSTART_NAME}.desktop"
 
     def _get_mac_autostart_filepath(self) -> Path:
@@ -2162,9 +2163,12 @@ class SettingsPanel:
             autostart_file: Path = self._get_linux_autostart_filepath()
             if not autostart_file.exists():
                 return False
-            with autostart_file.open('r', encoding="utf8") as file:
-                # TODO: Consider deleting the old file to avoid autostart errors
-                return self._get_self_path() in file.read()
+            try:
+                with autostart_file.open('r', encoding="utf8") as file:
+                    # TODO: Consider deleting the old file to avoid autostart errors
+                    return self._get_self_path() in file.read()
+            except OSError:
+                return False
         elif sys.platform == "darwin":
             plist_file = self._get_mac_autostart_filepath()
             if not plist_file.exists():
@@ -2191,20 +2195,28 @@ class SettingsPanel:
                 logger.warning(f"Failed to update Windows autostart registry key: {exc}")
         elif sys.platform == "linux":
             autostart_file: Path = self._get_linux_autostart_filepath()
-            if enabled:
-                file_contents: str = dedent(
-                    f"""
-                    [Desktop Entry]
-                    Type=Application
-                    Name=Twitch Drops Miner
-                    Description=Mine timed drops on Twitch
-                    Exec=sh -c '{self._get_autostart_path()}'
-                    """
-                )
-                with autostart_file.open('w', encoding="utf8") as file:
-                    file.write(file_contents)
-            else:
-                autostart_file.unlink(missing_ok=True)
+            try:
+                if enabled:
+                    autostart_file.parent.mkdir(parents=True, exist_ok=True)
+                    file_contents: str = dedent(
+                        f"""
+                        [Desktop Entry]
+                        Type=Application
+                        Name=Twitch Drops Miner
+                        Comment=Mine timed drops on Twitch
+                        Exec={self._get_autostart_path()}
+                        Icon=twitch-drops-miner
+                        StartupWMClass=Twitch-drops-miner
+                        Terminal=false
+                        X-GNOME-Autostart-enabled=true
+                        """
+                    ).lstrip()
+                    with autostart_file.open('w', encoding="utf8") as file:
+                        file.write(file_contents)
+                else:
+                    autostart_file.unlink(missing_ok=True)
+            except (OSError, Exception) as exc:
+                logger.warning(f"Failed to update Linux autostart file: {exc}")
         elif sys.platform == "darwin":
             plist_file = self._get_mac_autostart_filepath()
 
@@ -2544,7 +2556,7 @@ class GUIManager:
         self._twitch: Twitch = twitch
         self._poll_task: asyncio.Task[NoReturn] | None = None
         self._close_requested = asyncio.Event()
-        self._root = root = Tk(className=WINDOW_TITLE)
+        self._root = root = Tk(className="twitch-drops-miner")
         # withdraw immediately to prevent the window from flashing
         self._root.withdraw()
         # root.resizable(False, True)

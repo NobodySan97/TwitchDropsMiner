@@ -17,6 +17,7 @@ if __name__ == "__main__":
     import warnings
     import traceback
     import tkinter as tk
+    from contextlib import suppress
     from tkinter import messagebox
     from typing import NoReturn, TYPE_CHECKING
 
@@ -24,7 +25,6 @@ if __name__ == "__main__":
     truststore.inject_into_ssl()
 
     from translate import _
-    from twitch import Twitch
     from settings import Settings
     from version import __version__
     from utils import lock_file, resource_path, set_root_icon
@@ -49,6 +49,20 @@ if __name__ == "__main__":
     if sys.platform.startswith("linux") and "XMODIFIERS" not in os.environ:
         os.environ["XMODIFIERS"] = "@im=none"
 
+    def _show_error_dialog(title: str, message: str) -> None:
+        if sys.stderr is not None:
+            sys.stderr.write(f"{title}: {message}\n")
+        try:
+            err_root = tk.Tk()
+            err_root.overrideredirect(True)
+            err_root.withdraw()
+            set_root_icon(err_root, resource_path("icons/pickaxe.ico"))
+            err_root.update()
+            messagebox.showerror(title, message)
+            err_root.destroy()
+        except tk.TclError:
+            pass
+
     class Parser(argparse.ArgumentParser):
         def __init__(self, *args, **kwargs) -> None:
             super().__init__(*args, **kwargs)
@@ -56,14 +70,16 @@ if __name__ == "__main__":
 
         def _print_message(self, message: str, file: SupportsWrite[str] | None = None) -> None:
             self._message.write(message)
-            # print(message, file=self._message)
+            if file is not None:
+                with suppress(Exception):
+                    file.write(message)
 
         def exit(self, status: int = 0, message: str | None = None) -> NoReturn:
             try:
                 super().exit(status, message)  # sys.exit(2)
             finally:
                 if status != 0:
-                    messagebox.showerror("Argument Parser Error", self._message.getvalue())
+                    _show_error_dialog("Argument Parser Error", self._message.getvalue())
 
     class ParsedArgs(argparse.Namespace):
         _verbose: int
@@ -107,14 +123,7 @@ if __name__ == "__main__":
         except Exception:
             pass
 
-    # handle input parameters
-    # NOTE: parser output is shown via message box
-    # we also need a dummy invisible window for the parser
-    root = tk.Tk()
-    root.overrideredirect(True)
-    root.withdraw()
-    set_root_icon(root, resource_path("icons/pickaxe.ico"))
-    root.update()
+    # handle input parameters before initializing Tk so --version / --help work headless
     parser = Parser(
         SELF_PATH.name,
         description="A program that allows you to mine timed drops on Twitch.",
@@ -145,15 +154,14 @@ if __name__ == "__main__":
     try:
         settings = Settings(args)
     except Exception:
-        messagebox.showerror(
+        _show_error_dialog(
             "Settings error",
-            f"There was an error while loading the settings file:\n\n{traceback.format_exc()}"
+            f"There was an error while loading the settings file:\n\n{traceback.format_exc()}",
         )
         sys.exit(4)
-    # dummy window isn't needed anymore
-    root.destroy()
-    # get rid of unneeded objects
-    del root, parser
+    del parser
+
+    from twitch import Twitch
 
     # client run
     async def main():

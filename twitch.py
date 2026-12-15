@@ -30,6 +30,7 @@ from exceptions import (
 )
 from utils import (
     CHARS_HEX_LOWER,
+    Game,
     chunk,
     timestamp,
     create_nonce,
@@ -55,7 +56,6 @@ from constants import (
 
 
 if TYPE_CHECKING:
-    from utils import Game
     from gui import LoginForm
     from channel import Stream
     from settings import Settings
@@ -284,6 +284,7 @@ class Twitch:
         self._state_change = asyncio.Event()
         self.wanted_games: list[Game] = []
         self.inventory: list[DropsCampaign] = []
+        self._known_games: set[Game] = set()
         self._known_discovered_campaigns: dict[str, JsonType] = {}
         self._resolved_game_slugs: dict[str, str] = {}
         self._drops: dict[str, TimedDrop] = {}
@@ -530,7 +531,9 @@ class Twitch:
                 # ensure the websocket is running
                 await self.websocket.start()
                 await self.fetch_inventory()
-                self.gui.set_games(set(campaign.game for campaign in self.inventory))
+                self.gui.set_games(
+                    self._known_games | {campaign.game for campaign in self.inventory}
+                )
                 # Save state on every inventory fetch
                 self.save()
                 self.change_state(State.GAMES_UPDATE)
@@ -1939,6 +1942,16 @@ class Twitch:
             available_list: list[JsonType] = response.get("data", {}).get("currentUser", {}).get("dropCampaigns") or []
         except Exception:
             available_list = []
+        # Include games from recent expired campaigns so users can pre-configure Priority/Exclude
+        self._known_games = {
+            Game(c["game"])
+            for c in available_list
+            if (
+                c
+                and isinstance(c.get("game"), dict)
+                and (c["game"].get("displayName") or c["game"].get("name"))
+            )
+        }
         applicable_statuses = ("ACTIVE", "UPCOMING")
         available_campaigns: dict[str, JsonType] = {
             c["id"]: c

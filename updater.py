@@ -21,15 +21,33 @@ def _is_hex_hash(s: str | None) -> bool:
     return bool(s and re.fullmatch(r"[0-9a-fA-F]{7,40}", s))
 
 
+def _get_current_executable() -> tuple[str | None, str | None]:
+    """
+    Return (package_mode, executable_path) for PyInstaller or Linux AppImage builds.
+    """
+    appimage_path = os.environ.get("APPIMAGE")
+    if appimage_path and os.path.exists(appimage_path):
+        return ("appimage", os.path.realpath(appimage_path))
+    if getattr(sys, "frozen", False):
+        return ("pyinstaller", sys.executable)
+    return (None, None)
+
+
+def _strip_path_prefix(path_value: str, prefix: str) -> str:
+    entries = [p for p in path_value.split(os.pathsep) if p and not p.startswith(prefix)]
+    return os.pathsep.join(entries)
+
+
 def cleanup_old_executables():
     """
     Cleans up any leftover .old.* files from previous update cycles.
     """
-    if not getattr(sys, "frozen", False):
+    _, current_exe = _get_current_executable()
+    if not current_exe:
         return
     try:
-        exe_dir = os.path.dirname(sys.executable)
-        exe_name = os.path.basename(sys.executable)
+        exe_dir = os.path.dirname(current_exe)
+        exe_name = os.path.basename(current_exe)
         for item in os.listdir(exe_dir):
             if item.startswith(f"{exe_name}.old.") or item.startswith(f"{exe_name}.old"):
                 full_path = os.path.join(exe_dir, item)
@@ -193,11 +211,12 @@ async def perform_update(gui, assets):
         return
     _update_in_progress = True
 
-    if not getattr(sys, "frozen", False):
+    mode, current_exe = _get_current_executable()
+    if not mode or not current_exe:
         _update_in_progress = False
         messagebox.showinfo(
             "Twitch Drops Miner",
-            "Automatic updating is only available for compiled executables (.exe).\n"
+            "Automatic updating is only available for compiled executables (.exe / .AppImage).\n"
             "To update in development mode, please run 'git pull' or download the latest release from GitHub.",
             parent=gui._root,
         )
@@ -214,7 +233,10 @@ async def perform_update(gui, assets):
         return
     else:
         arch = "aarch64" if ("aarch64" in machine or "arm64" in machine) else "x86_64"
-        asset_name = f"Twitch.Drops.Miner.Linux.PyInstaller-{arch}.zip"
+        if mode == "appimage":
+            asset_name = f"Twitch.Drops.Miner.Linux.AppImage-{arch}.zip"
+        else:
+            asset_name = f"Twitch.Drops.Miner.Linux.PyInstaller-{arch}.zip"
 
     asset_to_download = None
     for asset in assets:
@@ -345,8 +367,14 @@ async def perform_update(gui, assets):
                 if system == "windows" and file.lower().endswith(".exe"):
                     new_exe = full_path
                     break
-                elif system == "linux" and not file.endswith((".txt", ".json", ".zip", ".md", ".png", ".ico")):
-                    if "AppImage" not in file:
+                elif system == "linux":
+                    if mode == "appimage" and file.endswith(".AppImage"):
+                        new_exe = full_path
+                        os.chmod(new_exe, 0o755)
+                        break
+                    elif mode != "appimage" and not file.endswith(
+                        (".txt", ".json", ".zip", ".md", ".png", ".ico", ".AppImage")
+                    ):
                         new_exe = full_path
                         os.chmod(new_exe, 0o755)
                         break
@@ -356,8 +384,6 @@ async def perform_update(gui, assets):
         if not new_exe:
             messagebox.showerror("Update Failed", "Could not locate the new executable in the downloaded update.")
             return
-
-        current_exe = sys.executable
 
         if system == "windows":
             old_exe = current_exe + f".old.{int(time.time())}"
@@ -402,7 +428,7 @@ async def perform_update(gui, assets):
             os._exit(0)
 
         else:
-            # Linux: rename old, copy new, chmod, and execv
+            # Linux: rename old, copy new, chmod, and replace process with clean environment
             old_exe = current_exe + f".old.{int(time.time())}"
             os.rename(current_exe, old_exe)
             try:
@@ -413,9 +439,65 @@ async def perform_update(gui, assets):
                     os.rename(old_exe, current_exe)
                 raise copy_err
 
+            env = os.environ.copy()
+            old_meipass = env.pop("_MEIPASS", None)
+            env.pop("_MEIPASS2", None)
+            for k in list(env.keys()):
+                if k.startswith("_PYI_"):
+                    env.pop(k)
+            if "LD_LIBRARY_PATH_ORIG" in env:
+                orig_ld = env.pop("LD_LIBRARY_PATH_ORIG")
+                if orig_ld:
+                    env["LD_LIBRARY_PATH"] = orig_ld
+                else:
+                    env.pop("LD_LIBRARY_PATH", None)
+            elif old_meipass and "LD_LIBRARY_PATH" in env:
+                cleaned_ld = _strip_path_prefix(env["LD_LIBRARY_PATH"], old_meipass)
+                if cleaned_ld:
+                    env["LD_LIBRARY_PATH"] = cleaned_ld
+                else:
+                    env.pop("LD_LIBRARY_PATH", None)
+
+            if mode == "appimage":
+                old_appdir = env.pop("APPDIR", None)
+                for key in (
+                    "APPIMAGE",
+                    "ARGV0",
+                    "OWD",
+                    "PYTHONHOME",
+                    "PYTHONPATH",
+                    "TCL_LIBRARY",
+                    "TK_LIBRARY",
+                    "TKPATH",
+                    "APPDIR_LIBRARY_PATH",
+                    "APPDIR_EXEC_PATH",
+                    "APPDIR_EXEC_ARGS",
+                ):
+                    env.pop(key, None)
+                if "APPRUN_ORIGINAL_LD_LIBRARY_PATH" in env:
+                    orig_ld = env.pop("APPRUN_ORIGINAL_LD_LIBRARY_PATH")
+                    if orig_ld:
+                        env["LD_LIBRARY_PATH"] = orig_ld
+                    else:
+                        env.pop("LD_LIBRARY_PATH", None)
+                elif old_appdir and "LD_LIBRARY_PATH" in env:
+                    cleaned_ld = _strip_path_prefix(env["LD_LIBRARY_PATH"], old_appdir)
+                    if cleaned_ld:
+                        env["LD_LIBRARY_PATH"] = cleaned_ld
+                    else:
+                        env.pop("LD_LIBRARY_PATH", None)
+                if old_appdir and "PATH" in env:
+                    env["PATH"] = _strip_path_prefix(env["PATH"], old_appdir)
+
+            if hasattr(gui, "tray"):
+                try:
+                    gui.tray.stop()
+                except Exception:
+                    pass
+
             shutil.rmtree(temp_dir, ignore_errors=True)
             # In-place process replacement on Linux
-            os.execv(current_exe, [current_exe] + sys.argv[1:])
+            os.execve(current_exe, [current_exe] + sys.argv[1:], env)
 
     except asyncio.CancelledError:
         pass
