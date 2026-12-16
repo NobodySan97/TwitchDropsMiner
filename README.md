@@ -32,7 +32,6 @@
 >
 > ### 🚀 Key Enhancements in this Fork:
 > - 🔄 **Built-in Auto-Updater**: Automatic update checks on startup and periodically every 1 hour in the background. If minimized to the system tray, it restores the window, notifies you with sound, and downloads with an interactive progress bar before restarting seamlessly.
-> - ⚡ **Continuous Upstream Synchronization**: Automatically pulls and merges the latest updates from DevilXD every hour (ensuring Twitch GraphQL hashes and API changes are always up to date).
 > - 🎨 **Refined Light & Dark Themes**: High-contrast, WCAG-compliant color palettes for both Light and Dark themes, dynamic theme switching without desynchronization, immersive dark mode on Windows 10/11 title bars, and accessible status indicators.
 > - 🌐 **Full 21-Language Synchronization**: 100% key parity and coverage across all 21 supported language files, with seamless fallback handling.
 > - 🛡️ **Stability & Engine Audit Fixes**:
@@ -71,6 +70,21 @@ Every several seconds, the application pretends to watch a particular stream by 
 - After a successful login, the app should fetch a list of all available campaigns and games you can mine drops for - you can then select and add games of choice to the Priority List available on the Settings tab, and then press on the `Reload` button to start processing. It will fetch a list of all applicable streams it can watch, and start mining right away. You can also manually switch to a different channel as needed.
 - If you wish to keep the miner occupied with mining anything it can, beyond what you've selected via the Priority List, you can use the Priority Mode setting to specify the mining order for the rest of the games.
 - Make sure to link your Twitch account to game accounts on the [campaigns page](https://www.twitch.tv/drops/campaigns), to enable more games to be mined.
+
+### Platform test status
+
+| Feature | Windows | Linux (Ubuntu) |
+|---|:---:|:---:|
+| Login / OAuth | ✅ Working | ✅ Working |
+| Session restore (`cookies.jar`) | ✅ Working | ✅ Working |
+| Campaign discovery / inventory | ✅ Working | ✅ Working |
+| Drop mining (HLS HEAD) | ✅ Working | ✅ Working |
+| Progress sync / auto-claim | ✅ Working | ✅ Working |
+| Auto-updater | ✅ Working | ✅ Working |
+| Notifications / tray icon | ✅ Working | ✅ Working |
+| Light / Dark theme | ✅ Working | ✅ Working |
+
+> Tested/supported on Windows and Linux (Ubuntu). macOS build is available, but macOS CI packaging may be delayed by GitHub runner availability.
 
 ### Pictures:
 
@@ -116,8 +130,8 @@ Every several seconds, the application pretends to watch a particular stream by 
 
 - The macOS version is packaged using PyInstaller into a standalone `.app` bundle, distributed as a ZIP archive.
 - Since this application is not signed with a paid Apple Developer Certificate, **macOS Gatekeeper will block it** on the first run (saying it "The application is damaged and can't be opened").
-  - **To fix this**: Either open the Terminal in the folder the app is in (or navigate with `cd path/to/folder`) and enter `xattr -cr "Twitch Drops Miner (by DevilXD).app"` or just type `xattr -cr ` (make sure to put a space at the end), drag and drop the `Twitch Drops Miner (by DevilXD).app` file into the terminal window (this will auto-fill the path) and press Enter.
-- Persistent files (like `cookies.jar`, `settings.json`, `lock.file` and the `cache` folder) are stored inside the application bundle in `Twitch Drops Miner (by DevilXD).app/Contents/MacOS` (to access them Right-click the application and select `Show Package Contents`).
+  - **To fix this**: Either open the Terminal in the folder the app is in (or navigate with `cd path/to/folder`) and enter `xattr -cr "Twitch Drops Miner (by NobodySan97).app"` or just type `xattr -cr ` (make sure to put a space at the end), drag and drop the `Twitch Drops Miner (by NobodySan97).app` file into the terminal window (this will auto-fill the path) and press Enter.
+- Persistent files (like `cookies.jar`, `settings.json`, `lock.file` and the `cache` folder) are stored inside the application bundle in `Twitch Drops Miner (by NobodySan97).app/Contents/MacOS` (to access them Right-click the application and select `Show Package Contents`).
 
 ### Advanced Usage:
 
