@@ -12,64 +12,21 @@
   </a>
 </p>
 
-> [!TIP]
-> ### 🟢 Operational Status: Verified Working (14 December 2026)
-> All core mining components and Twitch integrations are fully verified and operational as of **December 14, 2026**:
-> - 🔑 **Authentication & Login**: Browser-based OAuth (`zendriver` + Android App client), token revocation/invalidation, and cookie session persistence tested and working seamlessly.
-> - ⚡ **Stream-less HLS Mining**: HLS segment HEAD requests actively granting drop minutes on Twitch CloudFront CDN without video decoding or browser overhead.
-> - 🎯 **Dynamic Campaign Discovery & Slug Resolution**: Discovers active drop campaigns across Twitch Browse directories to bypass Twitch server-side dashboard integrity blocks; dynamically resolves priority game directory slugs (e.g. `Aniimo` ➔ `animo`) and caches active campaigns until expiration.
-> - 📊 **Real-time Progress & Drop Claims**: Live minute synchronization via Twitch GQL and WebSocket PubSub with all 11 persisted query hashes verified active and reliable automated claiming.
-> - ⏱️ **Adaptive Stall Watchdog & Session Continuity**: Time-based stall detection (4 min for newly picked channels, 6 min for already-progressing channels) that absorbs mid-roll ads/GQL lag while preserving working channels across hourly directory refreshes.
-> - 🔄 **Resilient Auto-Updater**: High-capacity header limits (128KB) and fallback mechanism handling GitHub CSP changes gracefully.
-> - 🧹 **Clean & Resilient Engine**: All obsolete legacy Spade code, non-functional fallbacks, and dead endpoints have been completely audited and streamlined.
-
 > [!NOTE]
-> **This repository is an enhanced fork of [DevilXD/TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner)**.  
-> All core architecture, design, and original credit belongs to **[DevilXD](https://github.com/DevilXD)**.  
+> **This repository is an enhanced fork of [DevilXD/TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner).**  
+> All core architecture, design, and original credit belongs to **[DevilXD](https://github.com/DevilXD)**.
 >
-> ### 🏆 Special Attribution:
-> - 💡 **HLS Playlist HEAD Mining Solution**: Full credit and gratitude to **[DevilXD](https://github.com/DevilXD)** for researching and introducing the breakthrough HLS playlist HEAD request method (commits `f693b0c` & `378697a`), successfully solving the 2026 Twitch Spade API deprecation without requiring a heavyweight web browser.
->
-> ### 🚀 Key Enhancements in this Fork:
-> - 🔄 **Built-in Auto-Updater**: Automatic update checks on startup and periodically every 1 hour in the background. If minimized to the system tray, it restores the window, notifies you with sound, and downloads with an interactive progress bar before restarting seamlessly.
-> - 🎨 **Refined Light & Dark Themes**: High-contrast, WCAG-compliant color palettes for both Light and Dark themes, dynamic theme switching without desynchronization, immersive dark mode on Windows 10/11 title bars, and accessible status indicators.
-> - 🌐 **Full 21-Language Synchronization**: 100% key parity and coverage across all 21 supported language files, with seamless fallback handling.
-> - 🛡️ **Stability & Engine Audit Fixes**:
->   - **Resilient HLS HEAD Mining**: Exception-safe network loops, connection-close headers, rate-limiting jitter, and instant offline (404/410) stream detection.
->   - **Reliable Drop Claiming**: Accurate claim eligibility checks preventing false claims on unearned drops.
->   - **Session Re-authentication**: Automatic 401 token invalidation and refresh for uninterrupted 24/7 farming.
->   - **Adaptive Stall Watchdog**: Time-based (4 min / 6 min adaptive) stall detection preventing premature channel bans during mid-roll ads or brief GQL delays, while preserving active working channels across hourly directory refreshes.
->   - **Dynamic Drop Campaign Discovery**: Scans Twitch Browse directories to uncover all active drop campaigns even when Twitch's dashboard requires integrity checks, auto-resolves game directory slugs, and maintains campaign cache until expiration.
->   - **GUI Memory & Concurrency Protections**: Fixed timer race conditions, listener leaks, theme resets, bounded console buffers, and guaranteed token/cookie invalidation.
->   - **Automatic Disk Logging**: Automatic real-time saving to `log.txt` with 10MB auto-rotation.
+> **Special attribution:** the HLS playlist HEAD mining solution (stream-less mining, no browser/video decoding) was researched and introduced by **[DevilXD](https://github.com/DevilXD)** (commits `f693b0c` & `378697a`).
 
-This application allows you to AFK mine timed Twitch drops, without having to worry about switching channels when the one you were watching goes offline, claiming the drops, or even receiving the stream data itself. This helps you save on bandwidth and hassle.
+This application AFK-mines timed Twitch drops without switching channels manually, claiming drops manually, or downloading stream video/audio.
 
-### How It Works:
+### Fork highlights
 
-Every several seconds, the application pretends to watch a particular stream by issuing lightweight HEAD requests to stream playlist chunks - this is enough to advance the drops (~35MB RAM, no browser needed). Note that this completely bypasses the need to download any actual stream video and sound. To keep the status (ONLINE or OFFLINE) of the channels up-to-date, there's a websocket connection established that receives events about streams going up or down, or updates regarding the current amount of viewers.
-
-### Features:
-
-- **Built-in Auto-Updater**: Keeps your miner updated automatically without manual downloads.
-- Stream-less drop mining - save on bandwidth.
-- **Refined Light & Dark Themes**: Dynamic runtime switching, accessible colors, and Windows title bar integration.
-- **21 Languages Supported**: Fully localized interface across 21 languages with automatic fallback.
-- Game priority and exclusion lists, allowing you to focus on mining what you want, in the order you want, and ignore what you don't want.
-- Sharded websocket connection, allowing for tracking up to `199` channels at the same time.
-- Automatic drop campaigns discovery based on linked accounts (requires you to do [account linking](https://www.twitch.tv/drops/campaigns) yourself though).
-- Stream tags and drop campaign validation, to ensure you won't end up mining a stream that can't earn you the drop.
-- Automatic channel stream switching, when the one you were currently watching goes offline, as well as when a channel streaming a higher priority game goes online.
-- Login session is saved in a cookies file, so you don't need to login every time.
-- Mining is automatically started as new campaigns appear, and stopped when the last available drops have been mined.
-
-### Usage:
-
-- Download and unzip [the latest release](https://github.com/NobodySan97/TwitchDropsMiner/releases) - it's recommended to keep it in the folder it comes in.
-- Run it and login/connect the miner to your Twitch account by using the in-app login form.
-- After a successful login, the app should fetch a list of all available campaigns and games you can mine drops for - you can then select and add games of choice to the Priority List available on the Settings tab, and then press on the `Reload` button to start processing. It will fetch a list of all applicable streams it can watch, and start mining right away. You can also manually switch to a different channel as needed.
-- If you wish to keep the miner occupied with mining anything it can, beyond what you've selected via the Priority List, you can use the Priority Mode setting to specify the mining order for the rest of the games.
-- Make sure to link your Twitch account to game accounts on the [campaigns page](https://www.twitch.tv/drops/campaigns), to enable more games to be mined.
+- **Built-in auto-updater**: checks on startup and periodically (every hour), with in-app progress and restart.
+- **Stream-less HLS mining**: lightweight HEAD requests to stream segments (~low overhead, no video decoding).
+- **Reliable drop handling**: campaign/inventory discovery, live progress sync, and automatic claiming.
+- **Stability fixes**: resilient HLS/watchdog behavior, 401 re-auth/session recovery, safer GUI/timer handling, and automatic `log.txt` rotation.
+- **UI/UX**: refined light/dark themes and full 21-language coverage.
 
 ### Platform test status
 
@@ -86,154 +43,141 @@ Every several seconds, the application pretends to watch a particular stream by 
 
 > Tested/supported on Windows and Linux (Ubuntu). macOS build is available, but macOS CI packaging may be delayed by GitHub runner availability.
 
-### Pictures:
+### How it works
+
+Every few seconds, the app pretends to watch a stream by sending lightweight HEAD requests to playlist segments. This is enough to advance drops without downloading stream video/audio. A websocket connection keeps channel status (ONLINE/OFFLINE/viewers) up to date.
+
+### Usage
+
+- Download and unzip [the latest release](https://github.com/NobodySan97/TwitchDropsMiner/releases) (recommended: keep it in its own folder).
+- Run it and log in with the in-app Twitch login.
+- After login, the app fetches available campaigns/games. Add the games you want to the Priority List (Settings tab), then press `Reload`.
+- To mine beyond your priority list, configure Priority Mode for the remaining games.
+- Link your Twitch account on the [campaigns page](https://www.twitch.tv/drops/campaigns) to enable eligible games.
+
+### Pictures
 
 ![Main](https://user-images.githubusercontent.com/4180725/164298155-c0880ad7-6423-4419-8d73-f3c053730a1b.png)
 ![Inventory](https://user-images.githubusercontent.com/4180725/164298315-81cae0d2-24a4-4822-a056-154fd763c284.png)
 ![Settings](https://user-images.githubusercontent.com/4180725/164298391-b13ad40d-3881-436c-8d4c-34e2bbe33a78.png)
 
-### Notes:
+### Notes
 
 > [!WARNING]  
-> Due to how Twitch handles the drop progression on their side, watching a stream in the browser (or by any other means) on the same account that is actively being used by the miner, will usually cause the miner to misbehave, reporting false progress and getting stuck mining the current drop.  
-> 
-> Using the same account to watch other streams during mining is thus discouraged, in order to avoid any problems arising from it.
+> Watching the same Twitch account in a browser/another client while the miner is running can cause false progress or stuck mining.
 
 > [!CAUTION]  
-> Persistent cookies will be stored in the `cookies.jar` file, from which the authorization (login) information will be restored on each subsequent run. Make sure to keep your cookies file safe, as the authorization information it stores can give another person access to your Twitch account, even without them knowing your password!
+> Persistent cookies are stored in `cookies.jar` (session/authorization data). Keep it safe.
 
 > [!IMPORTANT]  
-> Successfully logging into your Twitch account in the application may cause Twitch to send you a "New Login" notification email. This is normal - you can verify that it comes from your own IP address. The detected browser during the login will be "Chrome", as that's what the miner currently presents itself to the Twitch server.
+> A Twitch “New Login” email after connecting is normal. The miner identifies itself as Chrome during login.
 
 > [!NOTE]  
-> The time remaining timer always countdowns a single minute and then stops - it is then restarted only after the application redetermines the remaining time. This "redetermination" can happen at any time Twitch decides to report on the drop's progress, but not later than 20 seconds after the timer reaches zero. The seconds timer is only an approximation and does not represent nor affect actual mining speed. The time variations are due to Twitch sometimes not reporting drop progress at all, or reporting progress for the wrong drop - these cases have all been accounted for in the application though.
+> The remaining-time timer is an approximation: Twitch reports progress intermittently, and the app reconciles it when updates arrive.
 
 > [!NOTE]  
-> The source code requires Python 3.10 or higher to run.
+> Running from source requires Python 3.10 or higher.
 
-### Notes about the Windows build:
+### Notes about the Windows build
 
-- To achieve a portable-executable format, the application is packaged with PyInstaller into an `EXE`. Some antivirus engines (including Windows Defender) might report the packaged executable as a trojan, because PyInstaller has been used by others to package malicious Python code in the past. These reports can be safely ignored. If you absolutely do not trust the executable, you'll have to install Python yourself and run everything from source.
-- The executable uses the `%TEMP%` directory for temporary runtime storage of files, that don't need to be exposed to the user (like compiled code and translation files). For persistent storage, the directory the executable resides in is used instead.
-- The autostart feature is implemented as a registry entry to the current user's (`HKCU`) autostart key. It is only altered when toggling the respective option. If you relocate the app to a different directory, the autostart feature will stop working, until you toggle the option off and back on again.
+- The Windows release is packaged with PyInstaller (`.exe`). Some AV engines may flag PyInstaller executables as false positives; if you don't trust the binary, run from source.
+- Temporary runtime files use `%TEMP%`; persistent files are stored next to the executable.
+- Autostart uses the current-user registry key (`HKCU`). If you move the app folder, toggle Autostart off/on.
 
-### Notes about the Linux build:
+### Notes about the Linux build
 
-- The Linux app is built and distributed using two distinct portable-executable formats: [AppImage](https://appimage.org/) and [PyInstaller](https://pyinstaller.org/).
-- There are no major differences between the two formats, but if you're looking for a recommendation, use the AppImage.
-- The Linux app should work out of the box on any modern distribution, as long as it has `glibc>=2.35`, plus a working display server.
-- Every feature of the app is expected to work on Linux just as well as it does on Windows. If you find something that's broken, please [open a new issue](https://github.com/NobodySan97/TwitchDropsMiner/issues/new).
-- The size of the Linux app is significantly larger than the Windows app due to the inclusion of the `gtk3` library (and its dependencies), which is required for proper system tray/notifications support.
-- As an alternative to the native Linux app, you can run the Windows app via [Wine](https://www.winehq.org/) instead. It works really well!
+- Linux builds are provided as **AppImage** and **PyInstaller** (both portable).
+- **AppImage is recommended** (if unsure). Functionality is the same.
+- Choose the right arch: `x86_64` for Intel/AMD 64-bit, `aarch64` for ARM64.
+- Requires a modern distro with `glibc >= 2.35` and a working display server.
+- The Linux build is larger due to GTK/tray dependencies.
 
-### Notes about the macOS build:
+### Notes about the macOS build
 
-- The macOS version is packaged using PyInstaller into a standalone `.app` bundle, distributed as a ZIP archive.
-- Since this application is not signed with a paid Apple Developer Certificate, **macOS Gatekeeper will block it** on the first run (saying it "The application is damaged and can't be opened").
-  - **To fix this**: Either open the Terminal in the folder the app is in (or navigate with `cd path/to/folder`) and enter `xattr -cr "Twitch Drops Miner (by NobodySan97).app"` or just type `xattr -cr ` (make sure to put a space at the end), drag and drop the `Twitch Drops Miner (by NobodySan97).app` file into the terminal window (this will auto-fill the path) and press Enter.
-- Persistent files (like `cookies.jar`, `settings.json`, `lock.file` and the `cache` folder) are stored inside the application bundle in `Twitch Drops Miner (by NobodySan97).app/Contents/MacOS` (to access them Right-click the application and select `Show Package Contents`).
+- macOS is packaged as a `.app` bundle (PyInstaller) inside a ZIP.
+- Unsigned app: macOS Gatekeeper may block first launch (“damaged / can’t be opened”).
+  - Fix: in Terminal, run `xattr -cr "Twitch Drops Miner (by NobodySan97).app"` (or type `xattr -cr ` and drag the app into Terminal), then press Enter.
+- Persistent files (`cookies.jar`, `settings.json`, `lock.file`, `cache/`) are stored inside: `Twitch Drops Miner (by NobodySan97).app/Contents/MacOS` (Right-click app → Show Package Contents).
 
-### Advanced Usage:
+### Support & issues
 
-If you'd be interested in running the latest master from source or building your own executable, see the wiki page explaining how to do so: https://github.com/DevilXD/TwitchDropsMiner/wiki/Setting-up-the-environment,-building-and-running
+- Fork issues/build/updater issues: [NobodySan97/TwitchDropsMiner issues](https://github.com/NobodySan97/TwitchDropsMiner/issues)
+- General troubleshooting: [upstream troubleshooting](https://github.com/DevilXD/TwitchDropsMiner/wiki/Troubleshooting)
+- Original upstream: [DevilXD/TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner)
+- Advanced/source setup: [upstream wiki](https://github.com/DevilXD/TwitchDropsMiner/wiki/Setting-up-the-environment,-building-and-running)
 
-### Support & Issues
-
-- For issues relating to this fork, the auto-updater, or build problems: please [open an issue on NobodySan97/TwitchDropsMiner](https://github.com/NobodySan97/TwitchDropsMiner/issues).
-- For general questions and troubleshooting, consult the [upstream troubleshooting page](https://github.com/DevilXD/TwitchDropsMiner/wiki/Troubleshooting).
-- Original upstream repository: [DevilXD/TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner).
-
-If you like the original application and found it useful, please consider donating to support the original creator **DevilXD**:
+If you find the original application useful, consider supporting the original creator **DevilXD**:
 
 <div align="center">
 
-[![Buy me a coffee](https://i.imgur.com/cL95gzE.png)](
-    https://www.buymeacoffee.com/DevilXD
-)
-[![Support me on Patreon](https://i.imgur.com/Mdkb9jq.png)](
-    https://www.patreon.com/bePatron?u=26937862
-)
+[![Buy me a coffee](https://i.imgur.com/cL95gzE.png)](https://www.buymeacoffee.com/DevilXD)
+[![Support me on Patreon](https://i.imgur.com/Mdkb9jq.png)](https://www.patreon.com/bePatron?u=26937862)
 
 </div>
 
-### Project goals:
+### Project goals
 
-Twitch Drops Miner (TDM for short) has been designed with a couple of simple goals in mind. These are, specifically:
+Twitch Drops Miner (TDM) has been designed with a few simple goals in mind:
 
-- Twitch Drops oriented - it's in the name. That's what I made it for.
-- Easy to use for an average person. Includes a nice looking GUI and is packaged as a ready-to-go executable, without requiring an existing Python installation to work.
-- Intended as a helper tool that starts together with your PC, runs in the background through out the day, and then closes together with your PC shutting down at the end of the day. If it can run continuously for 24 hours at minimum, and not run into any errors, I'd call that good enough already.
-- Requiring a minimum amount of attention during operation - check it once or twice through out the day to see if everything's fine with it.
-- Underlying service friendly - the amount of interactions done with the Twitch site is kept to the minimum required for reliable operation, at a level achievable by a diligent site user.
+- Twitch Drops oriented.
+- Easy to use (GUI, ready-to-run).
+- Reliable as a background helper during normal PC use.
+- Minimal attention required.
+- Service-friendly (minimal Twitch interactions).
 
-TDM is not intended for/as:
+TDM is not intended for:
 
-- Mining channel points - again, it's about the drops: only.
-- Mining anything else besides Twitch drops - no, I won't be adding support for a random 3rd party site that also happens to rely on watching Twitch streams.
-- Unattended operation: worst case scenario, it'll stop working and you'll hopefully notice that at some point. Hopefully.
-- 100% uptime application, due to the underlying nature of it, expect fatal errors to happen every so often.
-- Being hosted on a remote server as a 24/7 miner.
-- Being used with more than one managed account.
-- Mining campaigns the managed account isn't linked to.
+- Mining channel points / non-Twitch sites.
+- Fully unattended/server-hosted 24/7 operation.
+- Multiple accounts or campaigns not linked to the account.
 
-This means that features such as:
+This means features like headless/console-only mode, auto-restart on fatal errors, Docker/remote deployment, multi-account support, mining unlinked campaigns, or extra notification systems are unlikely to be added. For context: [#161](https://github.com/DevilXD/TwitchDropsMiner/issues/161), [#105](https://github.com/DevilXD/TwitchDropsMiner/issues/105), [#84](https://github.com/DevilXD/TwitchDropsMiner/issues/84)
 
-- It being possible to run it without a GUI, or with only a console attached.
-- Any form of automatic restart when an error happens.
-- Docker or any other form of remote deployment.
-- Using it with more than one managed account.
-- Making it possible to mine campaigns that the managed account isn't linked to.
-- Anything that increases the site processing load caused by the application.
-- Any form of additional notifications system (email, webhook, etc.), beyond what's already implemented.
-
-..., are most likely not going to be a feature, ever. You're welcome to search through the existing issues to comment on your point of view on the relevant matters, where applicable. Otherwise, most of the new issues that go against these goals will be closed and the user will be pointed to this paragraph.
-
-For more context about these goals, please check out these issues: [#161](https://github.com/DevilXD/TwitchDropsMiner/issues/161), [#105](https://github.com/DevilXD/TwitchDropsMiner/issues/105), [#84](https://github.com/DevilXD/TwitchDropsMiner/issues/84)
-
-### Credits:
+### Credits
 
 <!---
 Note: The translations credits are sorted alphabetically, based on their English language name.
-When adding a new entry, please ensure to insert it in the correct place in the second section.
-Non-translations related credits should be added to the first section instead.
+When adding a new entry, please ensure to insert it in the correct place.
+Non-translations related credits should be added at the bottom instead.
+--->
 
-Note: When adding a new credits line below, please add two trailing spaces at the end
-of the previous line, if they aren't already there. Doing so ensures proper markdown
-rendering on Github. In short: Each credits line should end with two trailing spaces,
-placed past the period character at the end.
+- @guihkx - For the CI script, CI maintenance, and everything related to Linux builds.
+- @kWAYTV - For the implementation of the dark mode theme.
+- @Bamboozul - For the entirety of the Arabic (العربية) translation.
+- @Suz1e - For the entirety of the Chinese (简体中文) translation and revisions.
+- @wwj010 - For the Chinese (简体中文) translation corrections and revisions.
+- @zhangminghao1989 - For the Chinese (简体中文) translation corrections and revisions.
+- @Ricky103403 - For the entirety of the Traditional Chinese (繁體中文) translation.
+- @LusTerCsI - For the Traditional Chinese (繁體中文) translation corrections and revisions.
+- @nwvh - For the entirety of the Czech (Čeština) translation.
+- @Kjerne - For the entirety of the Danish (Dansk) translation.
+- @roobini-gamer - For the entirety of the French (Français) translation.
+- @Calvineries - For the French (Français) translation revisions.
+- @ThisIsCyreX - For the entirety of the German (Deutsch) translation.
+- @Eriza-Z - For the entirety of the Indonesian translation.
+- @casungo - For the entirety of the Italian (Italiano) translation.
+- @ShimadaNanaki - For the entirety of the Japanese (日本語) translation.
+- @Patriot99 - For the Polish (Polski) translation and revisions (co-authored with @DevilXD).
+- @zarigata - For the entirety of the Portuguese (Português) translation.
+- @Sergo1217 - For the entirety of the Russian (Русский) translation.
+- @kilroy98, @flamesv, and @4leri - For the Russian (Русский) translation corrections and revisions.
+- @Shofuu - For the entirety of the Spanish (Español) translation and revisions.
+- @Forero-0 = For the Spanish (Español) translation revisions.
+- @alikdb - For the entirety of the Turkish (Türkçe) translation.
+- @DogancanYr - For the Turkish (Türkçe) translation revisions.
+- @Nollasko - For the entirety of the Ukrainian (Українська) translation and revisions.
+- @kilroy98 - For the Ukrainian (Українська) translation corrections and revisions.
+- @casungo - For README, icon and Python 3.13+ fixes.
+- @dumbasPL - For macOS building instructions.
+- @crocchetto - For the macOS port.
 
-• Last line can have the two trailing spaces omitted.
-• Please ensure your editor won't trim the trailing spaces upon saving the file.
-• Please ensure to leave a single empty new line at the end of the file.
--->
+> [!NOTE]
+> For a full list of changes, see the [Commits](https://github.com/NobodySan97/TwitchDropsMiner/commits/master) page.
 
-@DevilXD - Core architect, creator of TwitchDropsMiner, and designer of the HLS playlist HEAD mining method.  
-@guihkx - For the CI script, CI maintenance, and everything related to Linux builds.  
-@kWAYTV - For the implementation of the dark mode theme.  
-@crocchetto - For the macOS port.  
+### Disclaimer
 
-@Bamboozul - For the entirety of the Arabic (العربية) translation.  
-@Suz1e - For the entirety of the Chinese (简体中文) translation and revisions.  
-@wwj010, @zhangminghao1989, @Self4215 - For the Chinese (简体中文) translation corrections and revisions.  
-@Ricky103403 - For the entirety of the Traditional Chinese (繁體中文) translation.  
-@LusTerCsI - For the Traditional Chinese (繁體中文) translation corrections and revisions.  
-@Translators - For the entirety of the Dutch (Nederlandse) translation.  
-@Rensoraa - For the Traditional Dutch (Nederlandse) translation corrections and revisions.  
-@roobini-gamer - For the entirety of the French (Français) translation.  
-@Calvineries - For the French (Français) translation revisions.  
-@ThisIsCyreX - For the entirety of the German (Deutsch) translation.  
-@Nagyhoho1234 - For the entirety of the Hungarian (Magyar) translation.  
-@Eriza-Z - For the entirety of the Indonesian translation.  
-@casungo - For the entirety of the Italian (Italiano) translation.  
-@ShimadaNanaki - For the entirety of the Japanese (日本語) translation.  
-@biroman - For the entirety of the Norwegian (Norsk) translation.  
-@Patriot99 - For the Polish (Polski) translation and revisions (co-authored with @DevilXD).  
-@zarigata - For the entirety of the Portuguese (Português) translation.  
-@Sergo1217 - For the entirety of the Russian (Русский) translation.  
-@kilroy98, @flamesv - For the Russian (Русский) translation corrections and revisions.  
-@Shofuu - For the entirety of the Spanish (Español) translation and revisions.  
-@Forero-0 - For the Spanish (Español) translation revisions.  
-@alikdb - For the entirety of the Turkish (Türkçe) translation.  
-@DogancanYr, @Elderly-Emre, @Hweord - For the Turkish (Türkçe) translation corrections and revisions.  
-@Nollasko - For the entirety of the Ukrainian (Українська) translation and revisions.  
-@kilroy98 - For the Ukrainian (Українська) translation corrections and revisions.  
+This project comes with no guarantee or warranty. You are responsible for whatever happens from using this project. This is a personal project made for fun, with no affiliation to Twitch, provided as-is. No one is responsible for any damage or issues caused by it.
+
+Twitch trademarks, logos, and related assets are the property of Twitch Interactive, Inc. or its affiliates. Any use in this repository is for identification or informational purposes only and does not imply endorsement or affiliation.
+
+<!-- Working GIF: ![Working](https://user-images.githubusercontent.com/4180725/164298825-18fb5dca-9b48-4c3e-88ad-0cf0e11f0913.gif) -->
