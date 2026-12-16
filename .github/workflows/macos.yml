@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -18,6 +18,7 @@ jobs:
   macos:
     name: macOS
     runs-on: macos-latest
+    timeout-minutes: 60
     permissions:
       contents: write
       actions: read
@@ -39,6 +40,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{env.PYTHON_VERSION}}
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       - name: Install project dependencies
         run: |
@@ -73,27 +76,32 @@ jobs:
           path: Twitch.Drops.Miner.MacOS.zip
 
       - name: Wait for main Build release on this commit
+        id: wait_main
         if: github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          STATUS="none"
+          CONCLUSION="none"
           for i in $(seq 1 36); do
-            STATUS=$(gh run list \
+            read -r STATUS CONCLUSION <<<"$(gh run list \
               --repo "$GITHUB_REPOSITORY" \
               --workflow ci.yml \
               --commit "${{ github.sha }}" \
               --limit 1 \
-              --json status \
-              --jq '.[0].status // "none"')
-            echo "Main build workflow status: $STATUS"
+              --json status,conclusion \
+              --jq '.[0] | "\(.status // "none") \(.conclusion // "none")"')"
+            echo "Main build workflow status: $STATUS / $CONCLUSION"
             if [ "$STATUS" = "completed" ] || [ "$STATUS" = "none" ]; then
               break
             fi
             sleep 10
           done
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+          echo "conclusion=$CONCLUSION" >> "$GITHUB_OUTPUT"
 
       - name: Attach macOS asset to dev-build release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (steps.wait_main.outputs.status != 'completed' || steps.wait_main.outputs.conclusion == 'success')
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
