@@ -25,6 +25,7 @@ class SettingsFile(TypedDict):
     available_drops_check: bool
     mine_unlinked: bool
     priority_mode: PriorityMode
+    update_channel: str
     log: NotRequired[bool]
 
 
@@ -41,6 +42,7 @@ default_settings: SettingsFile = {
     "available_drops_check": False,
     "mine_unlinked": False,
     "priority_mode": PriorityMode.PRIORITY_ONLY,
+    "update_channel": "auto",
     "log": True,
 }
 
@@ -67,6 +69,7 @@ class Settings:
     available_drops_check: bool
     mine_unlinked: bool
     priority_mode: PriorityMode
+    update_channel: str
 
     PASSTHROUGH = ("_settings", "_args", "_altered")
 

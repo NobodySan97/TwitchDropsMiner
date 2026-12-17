@@ -176,6 +176,7 @@ class GUISettingsGeneral(TypedDict):
     tray_notifications: str
     dark_mode: str
     priority_mode: str
+    update_channel: str
     proxy: str
     language: NotRequired[str]
     log: NotRequired[str]
@@ -190,6 +191,12 @@ class GUISettingsAdvanced(TypedDict):
     mine_unlinked: str
 
 
+class GUIUpdateChannels(TypedDict):
+    auto: str
+    dev: str
+    stable: str
+
+
 class GUIPriorityModes(TypedDict):
     priority_only: str
     ending_soonest: str
@@ -201,6 +208,7 @@ class GUISettings(TypedDict):
     general: GUISettingsGeneral
     advanced: GUISettingsAdvanced
     priority_modes: GUIPriorityModes
+    update_channels: GUIUpdateChannels
     game_name: str
     priority: str
     exclude: str
@@ -425,6 +433,7 @@ default_translation: Translation = {
                 "tray_notifications": "Tray notifications: ",
                 "dark_mode": "Dark mode: ",
                 "priority_mode": "Priority mode: ",
+                "update_channel": "Update channel (requires restart): ",
                 "proxy": "Proxy (requires restart):",
                 "language": "Language 🌐 (requires restart): ",
                 "log": "Save logs to file (log.txt): ",
@@ -446,6 +455,11 @@ default_translation: Translation = {
                 "ending_soonest": "Ending soonest",
                 "low_availability": "Low availability first",
                 "shortest_time": "Shortest watch time first",
+            },
+            "update_channels": {
+                "auto": "Auto (based on version)",
+                "dev": "Dev (dev-build)",
+                "stable": "Stable",
             },
             "game_name": "Game name",
             "priority": "Priority",

@@ -18,15 +18,21 @@ DEV_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/dev-bui
 STABLE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
 
-def _get_channel() -> str:
+def _get_channel(gui=None) -> str:
     """
-    Dev builds keep tracking the `dev-build` pre-release. A build whose version
-    has no `.dev` marker is a stable build and tracks the latest stable release.
-    TDM_UPDATE_CHANNEL=dev|stable overrides the detection.
+    Determine the update channel, in order of priority:
+      1. TDM_UPDATE_CHANNEL=dev|stable environment override (for testing)
+      2. The channel saved in settings (unless "auto")
+      3. Auto-detect from the version: ".dev" -> dev, otherwise stable
     """
     override = os.environ.get("TDM_UPDATE_CHANNEL", "").strip().lower()
     if override in ("dev", "stable"):
         return override
+    if gui is not None:
+        settings = getattr(getattr(gui, "_twitch", None), "settings", None)
+        channel = str(getattr(settings, "update_channel", "auto")).strip().lower()
+        if channel in ("dev", "stable"):
+            return channel
     from version import __version__
 
     return "stable" if ".dev" not in __version__ else "dev"
@@ -183,7 +189,7 @@ async def check_for_updates(gui):
 
     force_test = bool(os.environ.get("TDM_FORCE_UPDATE") or "--test-update" in sys.argv)
 
-    channel = _get_channel()
+    channel = _get_channel(gui)
     api_url = STABLE_API_URL if channel == "stable" else DEV_API_URL
 
     try:

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "master"
+    tags:
+      - "v*"
     paths-ignore:
       - "README.md"
   workflow_dispatch:
@@ -36,7 +38,14 @@ jobs:
 
       - name: Append git revision to project version
         run: |
-          sed -i '' -E "s/^(__version__\s*=\s*\"[^\"]+)/\1.${{steps.vars.outputs.sha_short}}/" version.py
+          sha="${{steps.vars.outputs.sha_short}}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            base="${{ github.ref_name }}"
+            base="${base#v}"
+          else
+            base=$(sed -n 's/^__version__[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' version.py)
+          fi
+          sed -i '' -E "s/^__version__[[:space:]]*=[[:space:]]*\"[^\"]+\"/__version__ = \"${base}.${sha}\"/" version.py
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -102,18 +111,30 @@ jobs:
           echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           echo "conclusion=$CONCLUSION" >> "$GITHUB_OUTPUT"
 
-      - name: Attach macOS asset to dev-build release
+      - name: Attach macOS asset to release
         if: github.event_name != 'pull_request' && (steps.wait_main.outputs.status != 'completed' || steps.wait_main.outputs.conclusion == 'success')
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          TAG=dev-build
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+            # The stable release is created by the main Build workflow; wait for it.
+            for i in $(seq 1 36); do
+              if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 10
+            done
             gh release upload "$TAG" Twitch.Drops.Miner.MacOS.zip --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" Twitch.Drops.Miner.MacOS.zip \
-              --repo "$GITHUB_REPOSITORY" \
-              --prerelease \
-              --title "Development build" \
-              --notes "- Reference commit: ${{ github.sha }}"
+            TAG=dev-build
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$TAG" Twitch.Drops.Miner.MacOS.zip --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              gh release create "$TAG" Twitch.Drops.Miner.MacOS.zip \
+                --repo "$GITHUB_REPOSITORY" \
+                --prerelease \
+                --title "Development build" \
+                --notes "- Reference commit: ${{ github.sha }}"
+            fi
           fi

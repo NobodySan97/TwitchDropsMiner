@@ -1957,6 +1957,7 @@ class _SettingsVars(TypedDict):
     dark_mode: IntVar
     language: StringVar
     priority_mode: StringVar
+    update_channel: StringVar
     tray_notifications: IntVar
     log: IntVar
     enable_badges_emotes: IntVar
@@ -1983,6 +1984,14 @@ class SettingsPanel:
             ),
         }
 
+    @cached_property
+    def UPDATE_CHANNELS(self) -> dict[str, str]:
+        # Deferred like PRIORITY_MODES, so language changes are respected.
+        return {
+            channel: _("gui", "settings", "update_channels", channel)
+            for channel in ("auto", "dev", "stable")
+        }
+
     def __init__(self, manager: GUIManager, master: ttk.Widget):
         self._manager = manager
         self._settings: Settings = manager._twitch.settings
@@ -1997,6 +2006,9 @@ class SettingsPanel:
             "tray": IntVar(master, self._settings.autostart_tray),
             "dark_mode": IntVar(master, int(self._settings.dark_mode)),
             "priority_mode": StringVar(master, self.PRIORITY_MODES[priority_mode]),
+            "update_channel": StringVar(
+                master, self.UPDATE_CHANNELS.get(self._settings.update_channel, self.UPDATE_CHANNELS["auto"])
+            ),
             "tray_notifications": IntVar(master, self._settings.tray_notifications),
             "log": IntVar(master, int(self._settings.log)),
             "enable_badges_emotes": IntVar(
@@ -2093,6 +2105,15 @@ class SettingsPanel:
             command=self.priority_mode,
             textvariable=self._vars["priority_mode"],
             values=list(self.PRIORITY_MODES.values()),
+        ).grid(column=1, row=irow, sticky="w")
+        ttk.Label(
+            checkboxes_frame, text=_("gui", "settings", "general", "update_channel")
+        ).grid(column=0, row=(irow := irow + 1), sticky="e")
+        SelectCombobox(
+            checkboxes_frame,
+            command=self.update_channel,
+            textvariable=self._vars["update_channel"],
+            values=list(self.UPDATE_CHANNELS.values()),
         ).grid(column=1, row=irow, sticky="w")
 
         # proxy frame
@@ -2507,6 +2528,15 @@ class SettingsPanel:
                 self._settings.alter()
                 self._manager.inv.refresh()
                 self._manager._twitch.change_state(State.GAMES_UPDATE)
+                break
+
+    def update_channel(self, event: tk.Event[ttk.Combobox]) -> None:
+        channel_name: str = self._vars["update_channel"].get()
+        for value, name in self.UPDATE_CHANNELS.items():
+            if channel_name == name:
+                self._settings.update_channel = value
+                # Persist immediately so the next updater cycle picks it up.
+                self._settings.alter()
                 break
 
     def exclude_add(self) -> None:
