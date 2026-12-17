@@ -30,7 +30,7 @@ This application AFK-mines timed Twitch drops without switching channels manuall
 
 #### Update channels
 
-The auto-updater follows the `dev-build` pre-release by default. Dev builds are identified by `.dev` in their version; a stable build (version without `.dev`, e.g. `16.0.0.<sha>`) follows the latest stable release instead. The channel can be forced for testing with `TDM_UPDATE_CHANNEL=dev` or `TDM_UPDATE_CHANNEL=stable`.
+The auto-updater follows the `dev-build` pre-release by default. Dev builds are identified by `.dev` in their version; a stable build (version without `.dev`, e.g. `16.0.0.<sha>`) follows the latest stable release instead. You can override this from **Settings → General → Update channel** (`Auto`, `Dev`, `Stable`); changes take effect after a restart. For testing, `TDM_UPDATE_CHANNEL=dev` or `TDM_UPDATE_CHANNEL=stable` takes precedence over the saved setting.
 
 ### Platform test status
 
