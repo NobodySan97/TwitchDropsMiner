@@ -22,8 +22,8 @@ if __name__ == "__main__":
     from tkinter import messagebox
     from typing import NoReturn, TYPE_CHECKING
 
-    import truststore
-    truststore.inject_into_ssl()
+    from ssl_setup import inject_truststore
+    inject_truststore()
 
     from translate import _
     from settings import Settings
@@ -122,6 +122,12 @@ if __name__ == "__main__":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Twitch Drops Miner")
         except Exception:
+            pass
+        try:
+            # avoid a blurred UI on displays with 125%/150% scaling
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            # shcore is unavailable on older Windows versions
             pass
 
     # handle input parameters before initializing Tk so --version / --help work headless

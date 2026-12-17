@@ -291,6 +291,8 @@ class Twitch:
         self._campaigns: dict[str, DropsCampaign] = {}
         self._claimed_drops: set[str] = set()
         self._mnt_triggers: deque[datetime] = deque()
+        # triggers at which a drop stops being completable in time, these re-pick the games
+        self._deadline_triggers: set[datetime] = set()
         # NOTE: GQL is pretty volatile and breaks everything if one runs into their rate limit.
         # Do not modify the default, safe values.
         self._gql_limiter = RateLimiter(capacity=5, window=1)
@@ -398,6 +400,7 @@ class Twitch:
         self._auth_state.clear()
         self.wanted_games.clear()
         self._mnt_triggers.clear()
+        self._deadline_triggers.clear()
         self._claimed_drops.clear()
         self._channel_last_progress.clear()
         self._channel_progressed.clear()
@@ -570,18 +573,25 @@ class Twitch:
                         priority.index(c.game.name) if c.game.name in priority else MAX_INT
                     )
                 )
-                for campaign in sorted_campaigns:
-                    game: Game = campaign.game
-                    if (
-                        game not in self.wanted_games  # isn't already there
-                        # and isn't excluded by list or priority mode
-                        and game.name not in exclude
-                        and (not priority_only or game.name in priority)
-                        # and can be progressed within the next hour
-                        and campaign.can_earn_within(next_hour)
-                    ):
-                        # non-excluded games with no priority are placed last, below priority ones
-                        self.wanted_games.append(game)
+                # Campaigns that can still be completed in time are preferred. Ones that
+                # can't are only used if there is nothing else to mine.
+                for require_finishable in (True, False):
+                    for campaign in sorted_campaigns:
+                        game: Game = campaign.game
+                        if (
+                            game not in self.wanted_games  # isn't already there
+                            # and isn't excluded by list or priority mode
+                            and game.name not in exclude
+                            and (not priority_only or game.name in priority)
+                            # and can be progressed within the next hour
+                            and campaign.can_earn_within(next_hour)
+                            and (not require_finishable or campaign.can_finish())
+                        ):
+                            # non-excluded games with no priority are placed last,
+                            # below priority ones
+                            self.wanted_games.append(game)
+                    if self.wanted_games:
+                        break
                 full_cleanup = True
                 self.restart_watching()
                 self.change_state(State.CHANNELS_CLEANUP)
@@ -1063,10 +1073,21 @@ class Twitch:
             now = datetime.now(timezone.utc)
             if now >= next_period:
                 break
+            # drop deadlines that are already in the past
+            self._deadline_triggers = {t for t in self._deadline_triggers if t > now}
             next_trigger = next_period
             while self._mnt_triggers and self._mnt_triggers[0] <= next_trigger:
                 next_trigger = self._mnt_triggers.popleft()
-            trigger_type: str = "Reload" if next_trigger == next_period else "Cleanup"
+            if self._deadline_triggers:
+                earliest_deadline = min(self._deadline_triggers)
+                if earliest_deadline <= next_trigger:
+                    next_trigger = earliest_deadline
+            if next_trigger in self._deadline_triggers:
+                trigger_type: str = "Deadline"
+            elif next_trigger == next_period:
+                trigger_type = "Reload"
+            else:
+                trigger_type = "Cleanup"
             logger.log(
                 CALL,
                 (
@@ -1079,7 +1100,11 @@ class Twitch:
             now = datetime.now(timezone.utc)
             if now >= next_period:
                 break
-            if next_trigger != next_period:
+            if next_trigger in self._deadline_triggers:
+                self._deadline_triggers.discard(next_trigger)
+                logger.log(CALL, "Maintenance task requests a games update (deadline)")
+                self.change_state(State.GAMES_UPDATE)
+            elif next_trigger != next_period:
                 logger.log(CALL, "Maintenance task requests channels cleanup")
                 self.change_state(State.CHANNELS_CLEANUP)
         # this triggers a restart of this task every (up to) 60 minutes
@@ -2025,6 +2050,7 @@ class Twitch:
         self.gui.inv.clear()
         self.inventory.clear()
         self._mnt_triggers.clear()
+        self._deadline_triggers.clear()
         switch_triggers: set[datetime] = set()
         next_hour = datetime.now(timezone.utc) + timedelta(hours=1)
         # add the campaigns to the internal inventory
@@ -2032,6 +2058,9 @@ class Twitch:
             self._drops.update({drop.id: drop for drop in campaign.drops})
             if campaign.can_earn_within(next_hour):
                 switch_triggers.update(campaign.time_triggers)
+                finish_triggers = campaign.finish_triggers()
+                self._deadline_triggers.update(finish_triggers)
+                switch_triggers.update(finish_triggers)
             self.inventory.append(campaign)
             self._campaigns[campaign.id] = campaign
         logger.info(f"Inventory loaded: {len(campaigns)} active/upcoming drop campaigns found.")
@@ -2103,7 +2132,8 @@ class Twitch:
                 )
             )
         else:
-            campaigns.sort(key=lambda c: c.remaining_minutes)
+            # prefer campaigns that can still be finished before their deadline
+            campaigns.sort(key=lambda c: (not c.can_finish(), c.remaining_minutes))
         # Always prioritize:
         # 1. Exact game match (channel is currently streaming this campaign's game)
         # 2. User priority order from self.wanted_games

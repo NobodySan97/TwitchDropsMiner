@@ -1634,6 +1634,11 @@ class InventoryOverview:
         self._main_frame = ttk.Frame(self._canvas)
         self._canvas.bind("<MouseWheel>", self._on_mousewheel)
         self._main_frame.bind("<MouseWheel>", self._on_mousewheel)
+        # Tk 8.6 on X11 reports the wheel as Button-4 (up) / Button-5 (down)
+        self._canvas.bind("<Button-4>", self._on_mousewheel)
+        self._canvas.bind("<Button-5>", self._on_mousewheel)
+        self._main_frame.bind("<Button-4>", self._on_mousewheel)
+        self._main_frame.bind("<Button-5>", self._on_mousewheel)
         self._canvas.create_window(0, 0, anchor="nw", window=self._main_frame)
         self._campaigns: dict[DropsCampaign, CampaignDisplay] = {}
         self._drops: dict[str, ttk.Label] = {}
@@ -1728,7 +1733,12 @@ class InventoryOverview:
             self._canvas_update_job = self._canvas.after_idle(self._flush_canvas_update)
 
     def _on_mousewheel(self, event: tk.Event[tk.Misc]):
-        if sys.platform == "darwin":
+        button = getattr(event, "num", 0)
+        if button == 4:
+            delta = -1
+        elif button == 5:
+            delta = 1
+        elif sys.platform == "darwin":
             delta = -event.delta
         elif event.delta:
             delta = -int(event.delta / 120) * 3 or (-1 if event.delta > 0 else 1)

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "master"
+    tags:
+      - "v*"
     paths-ignore:
       - "README.md"
   pull_request:
@@ -82,7 +84,14 @@ jobs:
       - name: Append git revision to project version
         shell: pwsh
         run: |
-          $content = (Get-Content version.py) -Replace '^__version__\s*=\s*"[^"]+', "`$0.${{steps.vars.outputs.sha_short}}"
+          $sha = "${{ steps.vars.outputs.sha_short }}"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $base = "${{ github.ref_name }}".TrimStart('v')
+          } else {
+            $match = Select-String -Path version.py -Pattern '^__version__\s*=\s*"([^"]+)' | Select-Object -First 1
+            $base = $match.Matches[0].Groups[1].Value
+          }
+          $content = (Get-Content version.py) -Replace '^__version__\s*=\s*"[^"]*"', ('__version__ = "' + $base + '.' + $sha + '"')
           Set-Content -Path version.py -Value $content -Encoding utf8
 
       # Ensure Python version
@@ -179,7 +188,14 @@ jobs:
 
       - name: Append git revision to project version
         run: |
-          sed -ri "s/^__version__\s*=\s*\"[^\"]+/\0.${{steps.vars.outputs.sha_short}}/" version.py
+          sha="${{ steps.vars.outputs.sha_short }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            base="${{ github.ref_name }}"
+            base="${base#v}"
+          else
+            base=$(sed -n 's/^__version__[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' version.py)
+          fi
+          sed -ri "s/^__version__[[:space:]]*=[[:space:]]*\"[^\"]+\"/__version__ = \"${base}.${sha}\"/" version.py
 
       # Ensure Python version
       - name: Set up Python
@@ -259,12 +275,24 @@ jobs:
       - name: Set up variables
         id: vars
         run: |
-          echo "app_version=$(python3 -c 'from version import __version__ as v; print(v)')" >> "${GITHUB_OUTPUT}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tag="${{ github.ref_name }}"
+            echo "app_version=${tag#v}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "app_version=$(python3 -c 'from version import __version__ as v; print(v)')" >> "${GITHUB_OUTPUT}"
+          fi
           echo "sha_short=$(git rev-parse --short HEAD)" >> "${GITHUB_OUTPUT}"
 
       - name: Append git revision to project version
         run: |
-          sed -ri "s/^__version__\s*=\s*\"[^\"]+/\0.${{steps.vars.outputs.sha_short}}/" version.py
+          sha="${{ steps.vars.outputs.sha_short }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            base="${{ github.ref_name }}"
+            base="${base#v}"
+          else
+            base=$(sed -n 's/^__version__[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' version.py)
+          fi
+          sed -ri "s/^__version__[[:space:]]*=[[:space:]]*\"[^\"]+\"/__version__ = \"${base}.${sha}\"/" version.py
 
       - name: Install system dependencies
         run: |
@@ -309,7 +337,7 @@ jobs:
 
   update_releases_page:
     name: Upload builds to Releases
-    if: github.event_name != 'pull_request' && needs.windows.result == 'success' && needs.linux-pyinstaller.result == 'success' && needs.linux-appimage.result == 'success'
+    if: github.event_name != 'pull_request' && github.ref_type != 'tag' && needs.windows.result == 'success' && needs.linux-pyinstaller.result == 'success' && needs.linux-appimage.result == 'success'
     needs:
       - windows
       - linux-pyinstaller
@@ -358,3 +386,42 @@ jobs:
           prerelease: true
           removeArtifacts: true
           tag: dev-build
+
+  update_stable_release:
+    name: Upload builds to Stable Release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.windows.result == 'success' && needs.linux-pyinstaller.result == 'success' && needs.linux-appimage.result == 'success'
+    needs:
+      - windows
+      - linux-pyinstaller
+      - linux-appimage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Set up variables
+        id: vars
+        run: |
+          echo "date_now=$(date --rfc-3339=seconds)" >> "${GITHUB_OUTPUT}"
+
+      - name: Download build artifacts from previous jobs
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create a new stable release
+        uses: ncipollo/release-action@v1
+        with:
+          allowUpdates: true
+          artifactErrorsFailBuild: true
+          artifacts: artifacts/*.zip
+          body: |
+            **Stable release built from tag `${{ github.ref_name }}`.**
+
+            - Build date: `${{steps.vars.outputs.date_now}}`
+            - Reference commit: ${{github.sha}}
+          name: ${{ github.ref_name }}
+          prerelease: false
+          removeArtifacts: true
+          tag: ${{ github.ref_name }}

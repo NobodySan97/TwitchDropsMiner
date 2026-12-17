@@ -9,12 +9,27 @@ import tempfile
 import asyncio
 import subprocess
 import platform
+import urllib.error
 import urllib.request
 from tkinter import messagebox
 
 GITHUB_REPO = "NobodySan97/TwitchDropsMiner"
-RELEASE_TAG = "dev-build"
-API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{RELEASE_TAG}"
+DEV_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/dev-build"
+STABLE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+
+
+def _get_channel() -> str:
+    """
+    Dev builds keep tracking the `dev-build` pre-release. A build whose version
+    has no `.dev` marker is a stable build and tracks the latest stable release.
+    TDM_UPDATE_CHANNEL=dev|stable overrides the detection.
+    """
+    override = os.environ.get("TDM_UPDATE_CHANNEL", "").strip().lower()
+    if override in ("dev", "stable"):
+        return override
+    from version import __version__
+
+    return "stable" if ".dev" not in __version__ else "dev"
 
 
 def _is_hex_hash(s: str | None) -> bool:
@@ -168,19 +183,30 @@ async def check_for_updates(gui):
 
     force_test = bool(os.environ.get("TDM_FORCE_UPDATE") or "--test-update" in sys.argv)
 
+    channel = _get_channel()
+    api_url = STABLE_API_URL if channel == "stable" else DEV_API_URL
+
     try:
-        req = urllib.request.Request(API_URL, headers={"User-Agent": "TwitchDropsMiner-Updater"})
+        req = urllib.request.Request(api_url, headers={"User-Agent": "TwitchDropsMiner-Updater"})
         loop = asyncio.get_running_loop()
 
         def _fetch_release() -> bytes:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 return resp.read()
 
-        raw_payload = await loop.run_in_executor(None, _fetch_release)
+        try:
+            raw_payload = await loop.run_in_executor(None, _fetch_release)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and channel == "stable":
+                # no stable release published yet: dev builds are unaffected
+                return
+            raise
+
         data = json.loads(raw_payload.decode())
 
         assets = data.get("assets", [])
         body = data.get("body") or ""
+        tag_name = str(data.get("tag_name") or "").lstrip("v")
 
         # Extract SHA from body: "- Reference commit: <SHA>"
         remote_sha = None
@@ -191,12 +217,20 @@ async def check_for_updates(gui):
                     remote_sha = raw_sha[:7].lower()
                 break
 
+        # Dev builds are identified by their commit, stable builds by their tag
+        remote_id = (
+            (tag_name or remote_sha)
+            if channel == "stable"
+            else (remote_sha or tag_name)
+        ) or "latest"
+
         # If user previously declined this specific build during this session, skip (unless force_test)
-        if not force_test and remote_sha and remote_sha == _declined_sha:
+        if not force_test and remote_id == _declined_sha:
             return
 
-        # Compare with local version (e.g. "16.dev.abcdef1")
+        # Compare with local version (e.g. "16.dev.abcdef1" or "16.0.0.abcdef1")
         from version import __version__
+        local_version = __version__.lstrip("v").lower()
 
         local_sha = None
         parts = __version__.split(".")
@@ -234,6 +268,16 @@ async def check_for_updates(gui):
             print(f"Updater: Already up to date (SHA: {local_sha}).")
             return
 
+        # Stable builds append a commit hash to the tagged version in CI
+        if (
+            not force_test
+            and channel == "stable"
+            and remote_id != "latest"
+            and (local_version == remote_id or local_version.startswith(remote_id + "."))
+        ):
+            print(f"Updater: Already up to date (stable {remote_id}).")
+            return
+
         if not assets:
             return
 
@@ -242,17 +286,17 @@ async def check_for_updates(gui):
             # macOS .app bundle in-place replacement is not supported via simple executable swap
             return
 
-        display_sha = remote_sha[:7] if (remote_sha and _is_hex_hash(remote_sha)) else "latest"
-        _pending_update = {"sha": remote_sha or "latest", "assets": assets}
+        display_sha = remote_id[:7] if _is_hex_hash(remote_id) else remote_id
+        _pending_update = {"sha": remote_id, "assets": assets}
         gui.pending_update = _pending_update
 
         # If window is visible, display the non-intrusive in-app banner immediately
         if not gui.is_hidden:
-            gui.set_pending_update(remote_sha or "latest", assets)
+            gui.set_pending_update(remote_id, assets)
 
         # Deliver Windows / desktop notification (rate-limited to once per release unless force_test)
-        if force_test or _notified_sha != remote_sha:
-            _notified_sha = remote_sha
+        if force_test or _notified_sha != remote_id:
+            _notified_sha = remote_id
             msg = f"A new build is available ({display_sha}). Check window to update."
             title = "Update Available"
             try:
